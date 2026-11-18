@@ -4621,7 +4621,7 @@
     },
     "$#": {
       "type": "shell",
-      "description": "Print WCS and offset tables (grbl-style).",
+      "description": "Print WCS, offset tables (grbl-style), and homing status.",
       "parameters": {}
     },
     "$J": {
