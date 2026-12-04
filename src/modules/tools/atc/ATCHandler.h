@@ -199,7 +199,6 @@ private:
     float probe_height_mm;
     float three_axis_probe_tlo_correction;
     bool require_probe_trigger_for_calibration;
-
     // Configurable probe position (absolute Machine Coordinate System)
     float probe_mcs_x;
     float probe_mcs_y;
