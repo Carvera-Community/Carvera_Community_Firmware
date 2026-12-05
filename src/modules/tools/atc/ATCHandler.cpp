@@ -3317,10 +3317,10 @@ void ATCHandler::on_gcode_received(void *argument)
 
 			}
 		} else if ( gcode->m == 887 ) {
-			THEROBOT->override_homed_check(false);
+			THEROBOT->override_homed_check(true);
 			THEKERNEL->streams->printf("Home Check Disabled\n");
 		} else if ( gcode->m == 888 ) {
-			THEROBOT->override_homed_check(true);
+			THEROBOT->override_homed_check(false);
 			THEKERNEL->streams->printf("Home Check Enabled\n");
 		} else if ( gcode->m == 889 ) {
 			// M889 - Display current tool configuration
@@ -3370,6 +3370,8 @@ void ATCHandler::on_gcode_received(void *argument)
 			this->remove_custom_tool_slot(tool_num);
 			this->save_custom_tool_slots_to_file();
 #endif
+		} else if ( gcode->m == 892 ) {
+			THEROBOT->report_homing_status();
 		}
 
     } else if (gcode->has_g && gcode->g == 28 && gcode->subcode == 0) {
