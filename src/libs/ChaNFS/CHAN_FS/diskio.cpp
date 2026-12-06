@@ -68,7 +68,7 @@ DRESULT disk_write (
 //		}
 //		buff += 512;
 //	}
-	int res = FATFileSystem::_ffs[drv]->disk_write((char*)buff, sector, count);
+	int res = FATFileSystem::_ffs[drv]->disk_write((const char*)buff, sector, count);
 	if(res) {
 		return RES_PARERR;
 	}
@@ -110,4 +110,3 @@ DRESULT disk_ioctl (
 	}
 	return RES_PARERR;
 }
-
