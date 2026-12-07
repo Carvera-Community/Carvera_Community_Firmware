@@ -1,5 +1,6 @@
 [unreleased]
 - Changed: The A axis now homes after Z, X, and Y have finished homing. Previously it was homed at the same time as Z/X/Y which risked crashes.
+- Changed: The status response now includes Auto Ext. Out in field 8 on every machine
 
 [2.3.0c-RC2]
 - Fixed: probe crash detection no longer stalls the machine
