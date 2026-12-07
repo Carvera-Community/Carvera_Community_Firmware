@@ -3,12 +3,14 @@
 - Enhancement: Added flex compensation version 2
 - Fixed: Fixed a bug that would lead to inconsistent positions after a powercycle and homing when using flex comp
 - Changed: The A axis now homes after Z, X, and Y have finished homing. Previously it was homed at the same time as Z/X/Y which risked crashes.
+- Changed: The status response now includes Auto Ext. Out in field 8 on every machine
 
 [2.3.0c-RC2]
 - Fixed: probe crash detection no longer stalls the machine
 - Fixed: M469.6 moves the probe between contacts on arcs around the artifact. Previously would crash on the chuck of the CA1/Z1.
 - Fixed: Moves of the A axis only no longer stop between blocks in the same direction, so continuous jogging and repeated A steps run smoothly
 - Fixed: M118 and M118.1 now strip out any trailing new line chars
+- Changed: Analog spindle uses spindle.max_pwm. Auto-tune only tests up to max_pwm. CA1, Z1 and Z1Pro use 0.9 in their config.
 
 [2.3.0c-RC1]
 - Enhancement: Analog spindle PWM has configurable top and bottom dead zones, offset, and scale. M959 sets or reports the map.
