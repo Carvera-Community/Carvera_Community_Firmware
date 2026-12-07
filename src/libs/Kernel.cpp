@@ -144,6 +144,7 @@ Kernel::Kernel()
     // Initialize user defined variables and subroutine call parameters.
     for(int i = 0; i < 20; ++i) local_vars[i]   = -1.0e6f;
     for(int i = 0; i < 30; ++i) local_params[i] = 0.0f;
+    for(int i = 0; i < 6; ++i) probe_outputs[i] = -1.0e6f;
 
     instance = this; // setup the Singleton instance of the kernel
 
@@ -492,10 +493,11 @@ std::string Kernel::get_query_string()
     PublicData::get_value(laser_checksum, get_laser_status_checksum, &accessory_laser);
     n = snprintf(buf, sizeof(buf), ",%d,%d,%d,%d",
         int(this->spindle_accessories->auto_blowing_enabled()),
-        int(this->bed_cleaning->automatic_cleaning_enabled()), 0,
+        int(this->bed_cleaning->automatic_cleaning_enabled()),
+        int(this->spindle_accessories->extendout_enabled()),
         int(accessory_laser.static_removal));
 #else
-	n = snprintf(buf, sizeof(buf), ",%d,%d,%d", 0, 0, int(this->spindle_accessories->extendout_enabled()));
+	n = snprintf(buf, sizeof(buf), ",%d,%d,%d,%d", 0, 0, int(this->spindle_accessories->extendout_enabled()), 0);
 #endif
     if(n > sizeof(buf)) n= sizeof(buf);
     str.append(buf, n);
@@ -569,6 +571,22 @@ std::string Kernel::get_query_string()
         if(n > sizeof(buf)) n = sizeof(buf);
         str.append(buf, n);
     }
+
+    // cutter compensation state (append-only status field)
+    CompensationType comp_type = robot->get_compensation_type();
+    int comp_mode = 0;
+    if (comp_type == CompensationType::LEFT) {
+        comp_mode = 41;
+    } else if (comp_type == CompensationType::RIGHT) {
+        comp_mode = 42;
+    }
+    n = snprintf(buf, sizeof(buf), "|CC:%d,%1.3f,%1.3f,%1.3f",
+        comp_mode,
+        robot->from_millimeters(robot->get_compensation_radius()),
+        eeprom_data->TOOL_DIA,
+        eeprom_data->TOOL_DIA_WEAR);
+    if(n > sizeof(buf)) n = sizeof(buf);
+    str.append(buf, n);
 
     // if halted
     if (halted) {
@@ -960,11 +978,21 @@ void Kernel::check_eeprom_data()
 		this->eeprom_data->TOOLMZ = 0;
 		needrewtite = true;
 	}
-	if(isnan(this->eeprom_data->reserve))
-	{
-		this->eeprom_data->reserve = 0;
+    if(isnan(this->eeprom_data->reserve))
+    {
+        this->eeprom_data->reserve = 0;
+        needrewtite = true;
+    }
+    if(isnan(this->eeprom_data->TOOL_DIA_WEAR))
+    {
+        this->eeprom_data->TOOL_DIA_WEAR = 0;
 		needrewtite = true;
 	}
+    if(isnan(this->eeprom_data->TOOL_DIA))
+    {
+        this->eeprom_data->TOOL_DIA = 0;
+        needrewtite = true;
+    }
 	if(isnan(this->eeprom_data->TOOL))
 	{
 		this->eeprom_data->TOOL = 0;
@@ -989,6 +1017,15 @@ void Kernel::check_eeprom_data()
 			}
 		}
 	}
+
+    if (isnan(this->eeprom_data->TOOL_DIA) || this->eeprom_data->TOOL_DIA < 0) {
+        this->eeprom_data->TOOL_DIA = 0;
+        needrewtite = true;
+    }
+    if (isnan(this->eeprom_data->TOOL_DIA_WEAR) || fabsf(this->eeprom_data->TOOL_DIA_WEAR) > 100.0f) {
+        this->eeprom_data->TOOL_DIA_WEAR = 0;
+        needrewtite = true;
+    }
     if(!((this->eeprom_data->tool_not_calibrated & ~1) == 0))
 	{
 		this->eeprom_data->tool_not_calibrated = true;

@@ -136,7 +136,7 @@ private:
     void cor_queue_to_top();
     void cor_finish(float x, float z, float dia);
     void cor_finish_grid();
-    void cor_write_g59(float new_y, float new_z, float new_r, bool write_r, float axis_y);
+    void cor_write_wcs(float new_y, float new_z, float new_r, bool write_r, float axis_y);
     void home_machine_with_pin(Gcode *gcode);
     void calibrate_set_value(Gcode *gcode);
 
@@ -201,7 +201,6 @@ private:
     float probe_height_mm;
     float three_axis_probe_tlo_correction;
     bool require_probe_trigger_for_calibration;
-
     // Configurable probe position (absolute Machine Coordinate System)
     float probe_mcs_x;
     float probe_mcs_y;

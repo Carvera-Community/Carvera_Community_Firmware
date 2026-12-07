@@ -1046,7 +1046,7 @@ void ATCHandler::calibrate_a_axis_cor(Gcode *gcode) //M469.6
 		this->script_queue.push(buff);
 	} else if (save_mode == COR_WRITE_YZ) {
 		snprintf(buff, sizeof(buff), ";The measured rotation axis Y and Z are written to %s", cor_wcs_name(a_axis_cor.wcs_index));
-	this->script_queue.push(buff);
+		this->script_queue.push(buff);
 	} else if (save_mode == COR_WRITE_YZR) {
 		snprintf(buff, sizeof(buff), ";The measured rotation axis Y, Z and yaw (R) are written to %s", cor_wcs_name(a_axis_cor.wcs_index));
 		this->script_queue.push(buff);
@@ -1229,7 +1229,7 @@ void ATCHandler::cor_finish(float x, float z, float dia)
 	}
 
 	if (mode != COR_WRITE_YZR_GRID) {
-		cor_write_g59(new_y, ref_z - tlo, new_r, write_r, ref_y);
+		cor_write_wcs(new_y, ref_z - tlo, new_r, write_r, ref_y);
 		return;
 	}
 
@@ -1288,7 +1288,7 @@ void ATCHandler::cor_finish_grid()
 	// Z0 stays on the axis at ref_x now that the grid adds the ramp there
 	const std::vector<Robot::wcs_t> wcs = THEROBOT->get_wcs_state();
 	const float tlo = std::get<Z_AXIS>(wcs.back());
-	cor_write_g59(a_axis_cor.pg.new_y, a_axis_cor.pg.ref_z - added_ref - tlo, a_axis_cor.pg.new_r, true, a_axis_cor.pg.ref_y);
+	cor_write_wcs(a_axis_cor.pg.new_y, a_axis_cor.pg.ref_z - added_ref - tlo, a_axis_cor.pg.new_r, true, a_axis_cor.pg.ref_y);
 
 	this->script_queue.push("M374");
 	THEKERNEL->streams->printf("The grid is saved to the SD card. After a restart, M370 or auto-leveling,\n");
@@ -1296,7 +1296,7 @@ void ATCHandler::cor_finish_grid()
 }
 
 // Print the WCS changes and, unless S0, write them
-void ATCHandler::cor_write_g59(float new_y, float new_z, float new_r, bool write_r, float axis_y)
+void ATCHandler::cor_write_wcs(float new_y, float new_z, float new_r, bool write_r, float axis_y)
 {
 	char buff[80];
 	const std::vector<Robot::wcs_t> wcs = THEROBOT->get_wcs_state();
@@ -2159,6 +2159,11 @@ void ATCHandler::on_config_reload(void *argument)
 		zprobe_checksum, require_probe_trigger_for_calibration_checksum)->as_bool(true);
 	this->ref_tool_mz = THEKERNEL->config->value(
 		coordinate_checksum, reference_tool_mz_checksum)->as_number(-115.34F);
+	if(CARVERA == THEKERNEL->factory_set->MachineModel || CARVERA_AIR == THEKERNEL->factory_set->MachineModel){
+		this->ref_tool_mz = THEKERNEL->config->value(coordinate_checksum, reference_tool_mz_checksum)->as_number(-115.34f); // Represents the machine Z coordinate when the tool length is 0
+	}else{
+		this->ref_tool_mz = THEKERNEL->config->value(coordinate_checksum, reference_tool_mz_checksum)->as_number(-115.34f); // In preparation for the Z1. Update this value when the Z1 is implemented
+	}
 }
 
 void ATCHandler::on_halt(void* argument)
@@ -3156,11 +3161,56 @@ void ATCHandler::on_gcode_received(void *argument)
 					this->set_tlo_by_offset(gcode->get_value('H'));
 					THEROBOT->set_tool_not_calibrated(false);
 				}
+				if (gcode->has_letter('D')) { //set stored tool diameter
+					// Immutability latch: diameter must not change while G41/G42 is modal
+					if (THEROBOT->is_compensation_active()) {
+						bool is_playing = false;
+						PublicData::get_value(player_checksum, is_playing_checksum, &is_playing);
+						if (is_playing) {
+							THEKERNEL->streams->printf("ALARM: Cannot change tool diameter while G41/G42 compensation is active\n");
+							THEKERNEL->call_event(ON_HALT, nullptr);
+							THEKERNEL->set_halt_reason(MANUAL);
+							return;
+						} else {
+							THEKERNEL->streams->printf("WARNING: Tool diameter not changed - G41/G42 compensation is active. Issue G40 first.\n");
+							return;
+						}
+					}
+					float diameter = gcode->get_value('D');
+					if (diameter > 0.0f) {
+						THEKERNEL->eeprom_data->TOOL_DIA = diameter;
+						THEKERNEL->write_eeprom_data();
+						THEKERNEL->streams->printf("Nominal tool diameter set to %.3fmm\n", diameter);
+					} else {
+						THEKERNEL->streams->printf("WARNING: Tool diameter not changed - value must be > 0 (got %.3f)\n", diameter);
+					}
+				}
+				if (gcode->has_letter('W')) { // set additive diameter wear
+					if (THEROBOT->is_compensation_active()) {
+						bool is_playing = false;
+						PublicData::get_value(player_checksum, is_playing_checksum, &is_playing);
+						if (is_playing) {
+							THEKERNEL->streams->printf("ALARM: Cannot change tool diameter wear while G41/G42 compensation is active\n");
+							THEKERNEL->call_event(ON_HALT, nullptr);
+							THEKERNEL->set_halt_reason(MANUAL);
+							return;
+						} else {
+							THEKERNEL->streams->printf("WARNING: Tool diameter wear not changed - G41/G42 compensation is active. Issue G40 first.\n");
+							return;
+						}
+					}
+					float wear = gcode->get_value('W');
+					THEKERNEL->eeprom_data->TOOL_DIA_WEAR = wear;
+					THEKERNEL->write_eeprom_data();
+					THEKERNEL->streams->printf("Tool diameter wear set to %.3fmm\n", wear);
+				}
 
 
 				THEKERNEL->streams->printf("current tool offset [%.3f] , reference tool offset [%.3f]\n",cur_tool_mz,ref_tool_mz);
 			} else if (gcode->subcode == 4) { //report current TLO
 				THEKERNEL->streams->printf("current tool offset [%.3f] , reference tool offset [%.3f]\n",cur_tool_mz,ref_tool_mz);
+				THEKERNEL->streams->printf("stored tool diameter [%.3f]\n", THEKERNEL->eeprom_data->TOOL_DIA);
+				THEKERNEL->streams->printf("stored tool diameter wear [%.3f]\n", THEKERNEL->eeprom_data->TOOL_DIA_WEAR);
 				if (this->probe_oneoff_configured) {
 					THEKERNEL->streams->printf("one-off tool setter position offsets: X[%.3f] Y[%.3f] Z[%.3f]\n", this->probe_oneoff_x, this->probe_oneoff_y, this->probe_oneoff_z);
 				} else {

@@ -13,6 +13,7 @@ import json
 import re
 import subprocess
 import sys
+import typing
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -266,22 +267,27 @@ def load_documented() -> set[str]:
     return set(commands.keys())
 
 
-def check(diff_range: str) -> int:
+def check_diff(diff_range: typing.Optional[str]) -> bool:
+    diff_range = diff_range or discover_diff_range()
+    if not diff_range:
+        print("Could not determine a base revision. Skipping commands.json check.")
+        return True
+
     if not changed_source_files(diff_range):
         print("No files changed in src/. Skipping commands.json check.")
-        return 0
+        return True
 
     if not COMMANDS_JSON.is_file():
         print("docs/commands.json is missing.")
         print()
         print("New commands need a matching key in docs/commands.json.")
-        return 1
+        return False
 
     try:
         documented = load_documented()
     except ValueError as exc:
         print(f"docs/commands.json is not valid: {exc}")
-        return 1
+        return False
 
     diff_text = run_git(["diff", "-U8", diff_range, "--", "src"])
     discovered = extract_from_diff(diff_text)
@@ -290,12 +296,12 @@ def check(diff_range: str) -> int:
     if not discovered:
         print("No new G/M/console command IDs found in the src/ diff.")
         print(f"(Checked diff range: {diff_range})")
-        return 0
+        return True
 
     if not missing:
         print(f"Documented {len(discovered)} command ID(s) added in this PR.")
         print(f"(Checked diff range: {diff_range})")
-        return 0
+        return True
 
     print("Missing commands.json entries for new command IDs")
     print()
@@ -306,7 +312,24 @@ def check(diff_range: str) -> int:
     print("Add a matching key under commands in docs/commands.json with a short")
     print("description and any parameters (required, description, default).")
     print(f"(Checked diff range: {diff_range})")
-    return 1
+    return False
+
+
+def check_commands_json_format() -> bool:
+    if not COMMANDS_JSON.is_file():
+        print("docs/commands.json is missing.")
+        return True
+
+    raw = COMMANDS_JSON.read_text(encoding="utf-8")
+    data = json.loads(raw)
+    expected = json.dumps(data, indent=2, ensure_ascii=False) + "\n"
+
+    if raw == expected:
+        return True
+
+    print("docs/commands.json is not canonically formatted. Reformat it with:")
+    print("  python3 -m json.tool --indent 2 --no-ensure-ascii docs/commands.json docs/commands.json")
+    return False
 
 
 def main() -> int:
@@ -314,11 +337,10 @@ def main() -> int:
     parser.add_argument("--diff-range", help="Git three-dot range to scan")
     args = parser.parse_args()
 
-    diff_range = args.diff_range or discover_diff_range()
-    if not diff_range:
-        print("Could not determine a base revision. Skipping commands.json check.")
-        return 0
-    return check(diff_range)
+    format_ok = check_commands_json_format()
+    diff_ok = check_diff(args.diff_range)
+
+    return 0 if format_ok and diff_ok else 1
 
 
 if __name__ == "__main__":

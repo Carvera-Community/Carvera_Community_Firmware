@@ -100,14 +100,20 @@ typedef struct {
 //	float G54[5*MAX_WCS];
 	float REFMZ;
 	float TOOLMZ;
-	float reserve;
+    float reserve;
 	int TOOL;
     float perm_vars[20];
     bool tool_not_calibrated;
     int current_wcs;
     float WCScoord[6][4];
     float WCSrotation[6];
+    // TEMPORARY: TOOL_DIA_WEAR is EEPROM-backed in this PR cycle and should be replaced by SD tool-table storage.
+    float TOOL_DIA_WEAR;
+    // TEMPORARY: TOOL_DIA is EEPROM-backed in this PR cycle and should be replaced by SD tool-table storage.
+    float TOOL_DIA;
 } EEPROM_data;
+
+static_assert(sizeof(EEPROM_data) <= 480, "EEPROM_data exceeds 480-byte EEPROM page budget");
 
 class Kernel {
     public:
@@ -187,8 +193,8 @@ class Kernel {
 
         void set_flex_compensation_active(bool f) { flex_compensation_active = f; }
         bool is_flex_compensation_active() const { return flex_compensation_active; }
-        void set_flex_compensation_load_error(bool f) { flex_compensation_load_error = f; }
-        bool is_flex_compensation_load_error() const { return flex_compensation_load_error; }
+        void set_flex_compensation_load_error(float f) { flex_compensation_load_error = f; }
+        float is_flex_compensation_load_error() const { return flex_compensation_load_error; }
         void set_config_load_error(bool f) { config_load_error = f; }
         bool is_config_load_error() const { return config_load_error; }
 
@@ -274,6 +280,7 @@ class Kernel {
         uint32_t stop_request_time;
         uint32_t steppers_powered_at_us;
         void protocol_from_name(const std::string& name, ProtocolMode& protocol);
+        uint8_t flex_compensation_load_error;
         struct {
             bool use_leds:1;
             bool halted:1;
@@ -300,7 +307,6 @@ class Kernel {
             bool disable_serial_console:1;
             bool halt_on_error_debug:1;
             bool flex_compensation_active:1;
-            bool flex_compensation_load_error:1;
             bool config_load_error:1;
             bool dispatching_console_line:1;
             bool steppers_powered:1;
