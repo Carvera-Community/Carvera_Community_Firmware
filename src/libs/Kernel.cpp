@@ -492,10 +492,11 @@ std::string Kernel::get_query_string()
     PublicData::get_value(laser_checksum, get_laser_status_checksum, &accessory_laser);
     n = snprintf(buf, sizeof(buf), ",%d,%d,%d,%d",
         int(this->spindle_accessories->auto_blowing_enabled()),
-        int(this->bed_cleaning->automatic_cleaning_enabled()), 0,
+        int(this->bed_cleaning->automatic_cleaning_enabled()),
+        int(this->spindle_accessories->extendout_enabled()),
         int(accessory_laser.static_removal));
 #else
-	n = snprintf(buf, sizeof(buf), ",%d,%d,%d", 0, 0, int(this->spindle_accessories->extendout_enabled()));
+	n = snprintf(buf, sizeof(buf), ",%d,%d,%d,%d", 0, 0, int(this->spindle_accessories->extendout_enabled()), 0);
 #endif
     if(n > sizeof(buf)) n= sizeof(buf);
     str.append(buf, n);
