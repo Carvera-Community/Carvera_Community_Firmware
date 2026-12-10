@@ -1,3 +1,6 @@
+[2.3.1c]
+- Fixed: Z1 and Z1 Pro power fan now follows the psu temperature. Previously it stayed off unless turned on manually.
+
 [2.3.0c]
 - Changed: The A axis now homes after Z, X, and Y have finished homing. Previously it was homed at the same time as Z/X/Y which risked crashes.
 - Changed: The status response now includes Auto Ext. Out in field 8 on every machine
