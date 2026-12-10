@@ -2,6 +2,11 @@
 - Enhancement: CAM probing helper macro. Optionally sets WCS from last probe operation using an offset. Optionally compares last probe operation against supplied values and errors if outside a supplied tolerance value. Can be run silently
 - Enhancement: Added flex compensation version 2
 - Fixed: Fixed a bug that would lead to inconsistent positions after a powercycle and homing when using flex comp
+
+[2.3.1c]
+- Fixed: Z1 and Z1 Pro power fan now follows the psu temperature. Previously it stayed off unless turned on manually.
+
+[2.3.0c]
 - Changed: The A axis now homes after Z, X, and Y have finished homing. Previously it was homed at the same time as Z/X/Y which risked crashes.
 - Changed: The status response now includes Auto Ext. Out in field 8 on every machine
 
