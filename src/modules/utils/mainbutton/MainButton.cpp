@@ -444,7 +444,8 @@ uint32_t MainButton::button_tick(uint32_t dummy)
 		if (us_ticker_read() - this->button_press_time > this->long_press_time_ms * 1000) {
 			this->hold_toggle ++;
 		} else {
-			if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel){
+			const Machine button_model = THEKERNEL->factory_set->MachineModel;
+			if(button_model == CARVERA_AIR || button_model == Z1 || button_model == Z1PRO){
 				// Progress 0..1 as float (elapsed_us / long_press_us); integer division would always give 0
 				float progress = (float)(us_ticker_read() - this->button_press_time) / ((float)this->long_press_time_ms * 1000.0f);
 				switch (THEKERNEL->get_state()) {
@@ -526,7 +527,9 @@ uint32_t MainButton::button_tick(uint32_t dummy)
 		}
 		if(CARVERA == THEKERNEL->factory_set->MachineModel){
 			this->main_button_LED_R.set(this->hold_toggle % 4  < 2 ? 0 : 1);
-		} else if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel && this->hold_toggle > 0){
+		} else if((THEKERNEL->factory_set->MachineModel == CARVERA_AIR ||
+		           THEKERNEL->factory_set->MachineModel == Z1 ||
+		           THEKERNEL->factory_set->MachineModel == Z1PRO) && this->hold_toggle > 0){
 			switch (THEKERNEL->get_state()) {
 				case IDLE:
 					if (this->long_press_enable == "ToolChange"){
@@ -635,7 +638,9 @@ void MainButton::on_set_public_data(void* argument)
 				uint8_t state = THEKERNEL->get_state();
 				this->old_state = state;
 				this->apply_c1_status_leds(state);
-			} else if (CARVERA_AIR == THEKERNEL->factory_set->MachineModel) {
+			} else if (THEKERNEL->factory_set->MachineModel == CARVERA_AIR ||
+			           THEKERNEL->factory_set->MachineModel == Z1 ||
+			           THEKERNEL->factory_set->MachineModel == Z1PRO) {
 				this->led_tick(0);
 			}
 			pdr->set_taken();
