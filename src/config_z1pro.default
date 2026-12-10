@@ -153,6 +153,7 @@ temperatureswitch.spindle.enable true
 temperatureswitch.spindle.switch spindlefan
 temperatureswitch.power.enable true
 temperatureswitch.power.switch powerfan
+temperatureswitch.power.temperature_source module
 temperatureswitch.power.threshold_temp 20.0
 temperatureswitch.power.cooldown_power_init 20.0
 temperatureswitch.power.cooldown_power_step 2.5
