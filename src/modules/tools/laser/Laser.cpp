@@ -187,7 +187,7 @@ void Laser::on_console_line_received( void *argument )
 	            Gcode gc3(g3, &(StreamOutput::NullStream));
 	            THEKERNEL->call_event(ON_GCODE_RECEIVED, &gc3);
 				// turn on spindle fan 
-	            if (CARVERA_AIR == THEKERNEL->factory_set->MachineModel) {
+	            if (is_air_or_z1()) {
 	                n = snprintf(buf, sizeof(buf), "M811S40");
 	                string g4(buf, n);
 	                Gcode gc4(g4, &(StreamOutput::NullStream));
@@ -312,7 +312,7 @@ void Laser::on_gcode_received(void *argument)
 	            Gcode gc3(g3, &(StreamOutput::NullStream));
 	            THEKERNEL->call_event(ON_GCODE_RECEIVED, &gc3);
 				// turn on spindle fan 
-	            if (CARVERA_AIR == THEKERNEL->factory_set->MachineModel) {
+	            if (is_air_or_z1()) {
 	                n = snprintf(buf, sizeof(buf), "M811S40");
 	                string g4(buf, n);
 	                Gcode gc4(g4, &(StreamOutput::NullStream));

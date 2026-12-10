@@ -190,7 +190,9 @@ void TemperatureSwitch::on_second_tick(void *argument)
 	    		{
 		        	THEKERNEL->streams->printf("Error turn on spindle fan.\r\n");
 		        }
-			    else if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel)
+			    else if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel ||
+			            Z1 == THEKERNEL->factory_set->MachineModel ||
+			            Z1PRO == THEKERNEL->factory_set->MachineModel)
 			    {
 			    	THEKERNEL->streams->printf("Error turn on fan.\r\n");
 			    }
@@ -221,7 +223,9 @@ void TemperatureSwitch::on_second_tick(void *argument)
 			    		{
 	    		        	THEKERNEL->streams->printf("Error turn off spindle fan.\r\n");
 	    		        }
-					    else if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel)
+					    else if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel ||
+					            Z1 == THEKERNEL->factory_set->MachineModel ||
+					            Z1PRO == THEKERNEL->factory_set->MachineModel)
 					    {
 					    	THEKERNEL->streams->printf("Error turn off fan.\r\n");
 					    }

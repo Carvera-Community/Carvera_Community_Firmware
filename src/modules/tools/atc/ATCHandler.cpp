@@ -1411,7 +1411,8 @@ void ATCHandler::fill_cali_scripts(bool is_probe, bool clear_z, int repeat_count
 			this->script_queue.push("M490.1");
 		}
 	}
-	if (CARVERA_AIR == THEKERNEL->factory_set->MachineModel){
+	const Machine cali_model = THEKERNEL->factory_set->MachineModel;
+	if (cali_model == CARVERA_AIR || cali_model == Z1 || cali_model == Z1PRO){
 		clear_z = true;
 	}
 	
@@ -1946,7 +1947,8 @@ void ATCHandler::on_halt(void* argument)
 
         abort();
 
-		if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel)
+		const Machine halt_model = THEKERNEL->factory_set->MachineModel;
+		if(halt_model == CARVERA_AIR || halt_model == Z1 || halt_model == Z1PRO)
 	    {
     		halt_reason = THEKERNEL->get_halt_reason();
     		if (halt_reason <= 20) 
@@ -1986,7 +1988,8 @@ void ATCHandler::abort(){
 	{
 		THEKERNEL->set_tool_waiting(false);
 	}
-	if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel){
+	const Machine abort_model = THEKERNEL->factory_set->MachineModel;
+	if(abort_model == CARVERA_AIR || abort_model == Z1 || abort_model == Z1PRO){
 		// close probe laser
 		bool b = false;
 	    PublicData::set_value( switch_checksum, detector_switch_checksum, state_checksum, &b );

@@ -105,7 +105,8 @@ void ZProbe::on_module_loaded()
     tlo_calibrating = false;
     THEKERNEL->slow_ticker->attach(1000, this, &ZProbe::read_probe);
     THEKERNEL->slow_ticker->attach(1000, this, &ZProbe::read_calibrate);
-	if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel)	//Manual Tool change 
+	const Machine probe_model = THEKERNEL->factory_set->MachineModel;
+	if(probe_model == CARVERA_AIR || probe_model == Z1 || probe_model == Z1PRO)
 	{
     	THEKERNEL->slow_ticker->attach(100, this, &ZProbe::probe_doubleHit);
     }
