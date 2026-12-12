@@ -71,10 +71,11 @@ static const PinMap PinMap_ADC[] = {
 #endif
 
 void analogin_init(analogin_t *obj, PinName pin) {
-    obj->adc = (ADCName)pinmap_peripheral(pin, PinMap_ADC);
-    if (obj->adc == (uint32_t)NC) {
+    uint32_t adc_channel = pinmap_peripheral(pin, PinMap_ADC);
+    if (adc_channel == (uint32_t)NC) {
         error("ADC pin mapping failed");
     }
+    obj->adc = (ADCName)adc_channel;
 
 #if defined(TARGET_LPC1768) || defined(TARGET_LPC2368)
     // ensure power is turned on
