@@ -126,10 +126,10 @@ for script in "$ROOT"/check-*.sh; do
     fi
     if [[ "$CAN_CREATE_CHECK_RUNS" != "true" ]]; then
       echo "   ℹ️  Check failed locally (check runs disabled due to permissions)."
-      echo "   Since check runs are disabled, here is the output of the '$title' run:"
-      echo "==================== $title log START"
+      echo "   Since check runs are disabled, here is the output of the '$name' run:"
+      echo "==================== $name log START"
       echo "$output"
-      echo "==================== $title log END"
+      echo "==================== $name log END"
     fi
   fi
 done
