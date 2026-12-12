@@ -141,6 +141,7 @@ class Robot : public Module {
 
         // Homing status accessors
         bool is_homed(uint8_t i) const;
+        bool is_home_override() const;
 
     private:
         wcs_t wcs2mcs_turned(const wcs_t &pos, const wcs_t &offset, float cos_r, float sin_r) const;
