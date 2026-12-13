@@ -141,7 +141,7 @@ ATCHandler::ATCHandler()
     probe_oneoff_y = 0.0;
     probe_oneoff_z = 0.0;
     probe_oneoff_configured = false;
-	target_collet_type = UNDEFINED;
+	target_collet_size = 0.0;
 	a_axis_cor.phase = 0;
 	a_axis_cor.pass = 0;
 }
@@ -1124,7 +1124,7 @@ void ATCHandler::home_machine_with_pin(Gcode *gcode)//M469
 
 
 void ATCHandler::fill_change_scripts(int new_tool, bool clear_z, int old_tool = -1,
-                                     bool wait_after_empty = false, uint8_t colletIndex = 0,
+                                     bool wait_after_empty = false, float colletSize = 0.0,
                                      float custom_TLO = NAN, bool activate_tool) {
 	char buff[100];
 
@@ -1147,9 +1147,9 @@ void ATCHandler::fill_change_scripts(int new_tool, bool clear_z, int old_tool = 
 		if (new_tool != -1){
 			snprintf(buff, sizeof(buff), "M493.5 T%d", new_tool);
 			this->script_queue.push(buff);
-			if (colletIndex != 0){
+			if (colletSize != 0.0){
 				// change collet
-				snprintf(buff, sizeof(buff), "M493.6 S%d", colletIndex);
+				snprintf(buff, sizeof(buff), "M493.6 K%.3f", colletSize);
 				this->script_queue.push(buff);
 			}
 			// Enter tool changing waiting status
@@ -1167,9 +1167,9 @@ void ATCHandler::fill_change_scripts(int new_tool, bool clear_z, int old_tool = 
 			this->script_queue.push(buff);
 			// wait after empty is only true when dropping a manual tool followed by an atc tool
 			if (wait_after_empty){
-				if (colletIndex != 0){
+				if (colletSize != 0.0){
 					// change collet
-					snprintf(buff, sizeof(buff), "M493.6 S%d", colletIndex);
+					snprintf(buff, sizeof(buff), "M493.6 K%.3f", colletSize);
 					this->script_queue.push(buff);
 				}
 				// Enter tool changing waiting status for calibration
@@ -1177,9 +1177,9 @@ void ATCHandler::fill_change_scripts(int new_tool, bool clear_z, int old_tool = 
 			}
 		}
 
-		if (colletIndex != 0){
-			// set target collet back to undefined after change
-			this->script_queue.push("M493.6 S0");
+		if (colletSize != 0.0){
+			// reset target collet after change
+			this->script_queue.push("M493.6 K0");
 		}
 
 		if (!isnan(custom_TLO)) {
@@ -1191,9 +1191,9 @@ void ATCHandler::fill_change_scripts(int new_tool, bool clear_z, int old_tool = 
 			this->script_queue.push(buff);
 		}
 	}else{
-		if (colletIndex != 0){
+		if (colletSize != 0.0){
 			// change collet
-			snprintf(buff, sizeof(buff), "M493.6 S%d", colletIndex);
+			snprintf(buff, sizeof(buff), "M493.6 K%.3f", colletSize);
 			this->script_queue.push(buff);
 		}
 		this->script_queue.push("M490.1");
@@ -2372,12 +2372,12 @@ void ATCHandler::on_gcode_received(void *argument)
 					repeat_count = gcode->get_value('R');
 				}
 			}
-			uint8_t colletIndex = 0;
+			float colletSize = 0.0;
 			// K, not S: S is the spindle speed word and is split off "T3M6 S4" before M6 sees it
 			if (gcode->has_letter('K') && THEKERNEL->factory_set->FuncSetting & (1<<2)) {
-				colletIndex = gcode->get_value('K');
-				if (colletIndex < COLLET_3 || colletIndex > COLLET_8) {
-					colletIndex = 0;
+				colletSize = gcode->get_value('K');
+				if (colletSize <= 0.0 || colletSize > 8.0) {
+					colletSize = 0.0;
 				}
 			}
 
@@ -2449,7 +2449,7 @@ void ATCHandler::on_gcode_received(void *argument)
 						atc_status = CHANGE;
 						this->target_tool = -1;
 						if (!manual_pickup){
-							this->fill_change_scripts(-1, true, active_tool, true, colletIndex);
+							this->fill_change_scripts(-1, true, active_tool, true, colletSize);
 						}else{
 							this->fill_change_scripts(-1, true, active_tool, false);
 						}
@@ -2461,7 +2461,7 @@ void ATCHandler::on_gcode_received(void *argument)
 						atc_status = CHANGE;
 						const bool is_probe = new_tool == 0 || new_tool >= 999990 || new_tool == 9999;
 						const bool activate_after_calibration = auto_calibrate && !is_probe;
-						this->fill_change_scripts(new_tool, true, -1, false, colletIndex, custom_TLO,
+						this->fill_change_scripts(new_tool, true, -1, false, colletSize, custom_TLO,
 						                          !activate_after_calibration);
 						
 						if (auto_calibrate){
@@ -2470,8 +2470,8 @@ void ATCHandler::on_gcode_received(void *argument)
 						}
 					}else if(new_is_atc_tool){ //standard ATC
 						// add change script to change collets
-						if (colletIndex != 0 && !manual_drop) {
-							this->fill_change_scripts(-1, true, -1, true, colletIndex);
+						if (colletSize != 0.0 && !manual_drop) {
+							this->fill_change_scripts(-1, true, -1, true, colletSize);
 						}
 						THEKERNEL->streams->printf("Start picking new tool: T%d\r\n", new_tool);
 						atc_status = PICK;
@@ -2513,7 +2513,7 @@ void ATCHandler::on_gcode_received(void *argument)
 					atc_status = CHANGE;
 					this->target_tool = new_tool;
 					const bool is_probe = new_tool == 0 || new_tool >= 999990 || new_tool == 9999;
-					this->fill_change_scripts(new_tool, true, active_tool, false, colletIndex, NAN, is_probe);
+					this->fill_change_scripts(new_tool, true, active_tool, false, colletSize, NAN, is_probe);
 					this->fill_cali_scripts(is_probe, true, 1, is_probe ? -1 : new_tool);
 				} else if (new_tool == active_tool && THEROBOT->get_tool_not_calibrated() && new_tool != -1) {
 					// Tool is already selected but needs calibration (e.g., after e-stop during previous calibration)
@@ -3007,10 +3007,10 @@ void ATCHandler::on_gcode_received(void *argument)
 				}
 			}else if (gcode->subcode == 6) {
 				// set new target collet
-				if (gcode->has_letter('S')) {
-					this->target_collet_type = static_cast<COLLET_TYPE>(gcode->get_value('S'));
-					if (this->target_collet_type < COLLET_3 || this->target_collet_type > COLLET_8) {
-						this->target_collet_type = UNDEFINED;
+				if (gcode->has_letter('K')) {
+					this->target_collet_size = gcode->get_value('K');
+					if (this->target_collet_size <= 0.0 || this->target_collet_size > 8.0) {
+						this->target_collet_size = 0.0;
 					}
 				}
 			}
@@ -3736,7 +3736,7 @@ void ATCHandler::on_get_public_data(void* argument)
     	}else{
             t->tool_offset = 0.0; 
 		}
-		t->target_collet_type = this->target_collet_type;
+		t->target_collet_size = this->target_collet_size;
 		pdr->set_taken();
     } else if (pdr->second_element_is(get_atc_pin_status_checksum)) {
         char *data = static_cast<char *>(pdr->get_data_ptr());
@@ -3770,9 +3770,9 @@ void ATCHandler::on_set_public_data(void* argument)
 
     if(!pdr->starts_with(atc_handler_checksum)) return;
 
-	if (pdr->second_element_is(set_target_collet_type_checksum)) {
-		uint8_t* data = static_cast<uint8_t*>(pdr->get_data_ptr());
-		this->target_collet_type = static_cast<COLLET_TYPE>(*data);
+	if (pdr->second_element_is(set_target_collet_size_checksum)) {
+		float* data = static_cast<float*>(pdr->get_data_ptr());
+		this->target_collet_size = *data;
 		pdr->set_taken();
 	}
 	

@@ -670,7 +670,7 @@ uint32_t MainButton::led_tick(uint32_t dummy)
 				uint8_t r = 0;
 				uint8_t g = 0;
 				uint8_t b = 0;
-				if (tool.target_collet_type == 0){
+				if (tool.target_collet_size == 0.0){
 					r = 0;
 					g = full;
 					b = full;
@@ -855,7 +855,7 @@ void MainButton::apply_c1_status_leds(uint8_t state)
 			uint8_t r = 0;
 			uint8_t g = 0;
 			uint8_t b = 0;
-			if (tool.target_collet_type == 0) {
+			if (tool.target_collet_size == 0.0) {
 				g = 255;
 				b = 255;
 			} else {

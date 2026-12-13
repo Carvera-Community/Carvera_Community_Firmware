@@ -6,7 +6,7 @@
 
 #define atc_handler_checksum   		CHECKSUM("atc_handler")
 #define get_tool_status_checksum    CHECKSUM("get_tool_status")
-#define set_target_collet_type_checksum CHECKSUM("set_target_collet_type")
+#define set_target_collet_size_checksum CHECKSUM("set_target_collet_size")
 #define get_machine_offsets_checksum CHECKSUM("get_machine_offsets")
 #define get_atc_pin_status_checksum	CHECKSUM("get_atc_pin_status")
 #define set_job_complete_checksum	CHECKSUM("set_job_complete")
@@ -24,7 +24,7 @@ struct tool_status {
 	float cur_tool_mz;
 	float ref_tool_mz;
 	float tool_offset;
-    uint8_t target_collet_type;
+    float target_collet_size;
 };
 
 struct machine_offsets {
