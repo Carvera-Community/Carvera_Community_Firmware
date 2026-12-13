@@ -101,7 +101,9 @@ TemperatureSwitch* TemperatureSwitch::load_config(uint16_t modcs)
         ts->temperature_source = 1;
     } else if(CARVERA == THEKERNEL->factory_set->MachineModel) {
         ts->temperature_source = 2;
-    } else if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel) {
+    } else if(CARVERA_AIR == THEKERNEL->factory_set->MachineModel ||
+              Z1 == THEKERNEL->factory_set->MachineModel ||
+              Z1PRO == THEKERNEL->factory_set->MachineModel) {
         ts->temperature_source = 1;
     } else {
         ts->temperature_source = 0;
