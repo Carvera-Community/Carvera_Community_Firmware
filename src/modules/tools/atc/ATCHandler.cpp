@@ -2262,7 +2262,7 @@ void ATCHandler::loose_tool()
 	if (atc_home_info.pin.get()) {
 		// The position is no longer known, so the next clamp action homes again
 		atc_home_info.clamp_status = UNHOMED;
-		THEKERNEL->set_halt_reason(ATC_UNCLAMP_FAIL);
+		THEKERNEL->set_halt_reason(ATC_CLAMPING_ISSUE);
 		THEKERNEL->streams->printf("ERROR: ATC unclamp failed - the ATC switch is still active\n");
 		THEKERNEL->call_event(ON_HALT, nullptr);
 		return;
