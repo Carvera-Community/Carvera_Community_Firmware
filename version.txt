@@ -1,3 +1,6 @@
+[unreleased]
+- Fixed: M480 commands (Makera probing routines) should now work
+
 [2.3.1c]
 - Fixed: Z1 and Z1 Pro power fan now follows the psu temperature. Previously it stayed off unless turned on manually.
 
