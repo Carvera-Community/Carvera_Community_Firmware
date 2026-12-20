@@ -5,6 +5,9 @@
 - Enhancement: M469.6 S3 also corrects the 4th axis pitch by adding a Z ramp along X to the leveling grid (new M376).
 - Fixed: Fixed a bug that would lead to inconsistent positions after a powercycle and homing when using flex comp
 - Fixed: Probing cycles now remove leveling-grid compensation from the positions they read, as they already did with flex compensation active
+- Enhancement: Feedhold now is near instant
+- Fixed: Fixed a bug that would lead to inconsistent positions after a powercycle and homing when using flex comp
+- Fixed: M480 commands (Makera probing routines) should now work
 
 [2.3.1c]
 - Fixed: Z1 and Z1 Pro power fan now follows the psu temperature. Previously it stayed off unless turned on manually.

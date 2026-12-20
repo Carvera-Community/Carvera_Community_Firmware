@@ -481,6 +481,12 @@ uint32_t Laser::set_proportional_power(uint32_t dummy)
 	if (!THEKERNEL->get_laser_mode()) {
 		return 0;
 	}
+    // The step clock is no longer running at the block's planned rate, so the trapezoid ratio would over-power the laser.
+    StepTicker *ticker = StepTicker::getInstance();
+    if (ticker != nullptr && ticker->is_feed_hold_active()) {
+        set_laser_power(0);
+        return 0;
+    }
     if (this->testing) {
         set_laser_power(this->laser_test_power * scale);
         return 0;
