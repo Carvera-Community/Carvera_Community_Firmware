@@ -44,6 +44,8 @@ class TonghangSpindleControl : public SpindleControl {
 
   bool probe();
   void service();
+  void service_bus();
+  void report_alarm(const char *reason);
   bool dispatch();
   void on_response();
   bool wait_for_bus();
@@ -124,6 +126,10 @@ class TonghangSpindleControl : public SpindleControl {
   uint32_t link_baud = 19200;
   bool ready = false;
   bool comm_halted = false;
+  // service() is on the stack. A halt from there calls on_idle again.
+  bool in_service = false;
+  bool alarm_deferred = false;
+  char alarm_reason[96]{};
   uint8_t link_failures = 0;
   // While set, on_idle does not start a telemetry read. M577 and G84 hold the bus.
   bool bus_locked = false;

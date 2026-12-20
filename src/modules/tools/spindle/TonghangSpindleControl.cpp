@@ -14,7 +14,7 @@
  *   spindle.modbus_stop_bits 1
  *   spindle.modbus_slave     1
  *   spindle.acc_ratio        1
- *   spindle.overload_threshold 90     # 0 disables the torque halt
+ *   spindle.overload_threshold 90     # 0 disables; otherwise the spindle stops and the machine halts
  *   spindle.encoder_bits     17            # counts per turn is 2^bits
  *   spindle.orient_rpm       300           # fastest jog while orienting
  *   spindle.default_rpm      1000
@@ -206,12 +206,27 @@ class QueueHold {
 };
 }  // namespace
 
-void TonghangSpindleControl::raise_alarm(const char *reason) {
-  if (comm_halted && THEKERNEL->is_halted()) return;
+void TonghangSpindleControl::report_alarm(const char *reason) {
   comm_halted = true;
   THEKERNEL->streams->printf("ERROR: %s\n", reason);
   THEKERNEL->set_halt_reason(SPINDLE_ALARM);
   THEKERNEL->call_event(ON_HALT, nullptr);
+}
+
+void TonghangSpindleControl::raise_alarm(const char *reason) {
+  if (comm_halted && THEKERNEL->is_halted()) return;
+  // ON_HALT aborts a running job, and that abort calls on_idle. Queue the stop
+  // here and raise the halt after service_bus() so that idle cannot start
+  // another command first.
+  if (in_service) {
+    if (!alarm_deferred) {
+      alarm_deferred = true;
+      snprintf(alarm_reason, sizeof alarm_reason, "%s", reason);
+    }
+    if (spindle_on) turn_off();
+    return;
+  }
+  report_alarm(reason);
 }
 
 void TonghangSpindleControl::note_alarm(const uint16_t code) {
@@ -1129,6 +1144,24 @@ void TonghangSpindleControl::on_response() {
 }
 
 void TonghangSpindleControl::service() {
+  if (in_service) {
+    bus.poll();
+    // The halt is still on the stack. Start the hold if the frame gap rejected
+    // it, and leave the response for the next full pass.
+    if (!bus.busy() && !bus.succeeded() && !bus.failed() && step == Step::Hold) dispatch();
+    return;
+  }
+
+  in_service = true;
+  service_bus();
+  if (alarm_deferred) {
+    alarm_deferred = false;
+    report_alarm(alarm_reason);
+  }
+  in_service = false;
+}
+
+void TonghangSpindleControl::service_bus() {
   bus.poll();
   if (bus.busy()) return;
 
