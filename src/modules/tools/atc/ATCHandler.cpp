@@ -2598,6 +2598,19 @@ void ATCHandler::on_gcode_received(void *argument)
 				y_val = gcode->get_value('Y');
 			}
 
+			if (gcode->subcode < 1 || gcode->subcode > 10) {
+				return;
+			}
+
+			if (!THEROBOT->is_homed_all_axes()) {
+				gcode->stream->printf("ERROR: Machine has not been homed\n");
+				return;
+			}
+
+			THEROBOT->push_state();
+			set_inner_playing(true);
+			atc_status = AUTOMATION;
+			this->clear_script_queue();
 
 			if (gcode->subcode == 1){
 				snprintf(buff, sizeof(buff), "M464 X%.3f Y%.3f H20 E%.3f D%.3f S2", x_val, -y_val, e_val, d_val);
