@@ -17,8 +17,12 @@
 #include "Conveyor.h"
 
 #include "system_LPC17xx.h" // mbed.h lib
+#include "us_ticker_api.h"
 #include <math.h>
 #include <mri.h>
+
+// Slow the step clock to this rate, then stop issuing steps. 1 kHz is 1% of the usual 100 kHz base.
+static const float feed_hold_min_hz = 1000.0F;
 
 #ifdef STEPTICKER_DEBUG_PIN
 // debug pins, only used if defined in src/makefile
@@ -78,10 +82,148 @@ void StepTicker::start()
 void StepTicker::set_frequency( float frequency )
 {
     this->frequency = frequency;
+    this->applied_frequency = frequency;
     this->period = floorf((SystemCoreClock / 4.0F) / frequency); // SystemCoreClock/4 = Timer increments in a second
     LPC_TIM0->MR0 = this->period;
     LPC_TIM0->TCR = 3;  // Reset
     LPC_TIM0->TCR = 1;  // start
+}
+
+// Program a new step rate. Match registers on this timer take effect immediately, so a shorter period
+// has to be checked against the counter or the next tick waits for the counter to wrap.
+void StepTicker::apply_step_frequency(float frequency)
+{
+    if(frequency < 1.0F) frequency = 1.0F;
+    uint32_t hz = (uint32_t)frequency;
+    if(hz < 1) hz = 1;
+    uint32_t clocks_per_second = SystemCoreClock / 4;
+    uint32_t new_period = clocks_per_second / hz;
+    if(new_period < 1) new_period = 1;
+
+    LPC_TIM0->MR0 = new_period;
+    if(LPC_TIM0->TC >= new_period) {
+        LPC_TIM0->TC = 0;
+    }
+    this->applied_frequency = (float)hz;
+}
+
+// How many 1 ms steps to move the step clock from one rate to another at this block's acceleration.
+uint32_t StepTicker::feed_hold_ramp_ticks(float from_hz, float to_hz) const
+{
+    float base_span = this->frequency - feed_hold_min_hz;
+    float span = fabsf(from_hz - to_hz);
+    if(current_block == nullptr || !(base_span > 0.0F) || !(span > 1.0F)) return 0;
+
+    float acc = current_block->acceleration;
+    float speed = current_block->nominal_speed;
+    if(!(acc > 1.0F)) acc = 1.0F;
+    if(!(speed > 0.0F)) return 0;
+
+    float time_ms = (speed * 1000.0F / acc) * (span / base_span);
+    if(!(time_ms >= 1.0F)) return 0;
+    return (uint32_t)floorf(time_ms);
+}
+
+// Slow the step clock to a stop, then bring it back. The block stays where it is while held.
+// Returns true when this tick must not issue steps.
+bool StepTicker::update_feed_hold()
+{
+    if(feed_hold_request) {
+        if(feed_hold_state == 0 || feed_hold_state >= 4) {
+            feed_hold_state = 1;
+        }
+    } else if(feed_hold_state > 0 && feed_hold_state < 4) {
+        feed_hold_state = 4;
+    }
+
+    switch(feed_hold_state) {
+        case 0:
+            return false;
+
+        case 1: {
+            float from_hz = this->applied_frequency;
+            if(!(from_hz > 0.0F)) from_hz = this->frequency;
+            uint32_t ticks = feed_hold_ramp_ticks(from_hz, feed_hold_min_hz);
+            if(ticks == 0) {
+                apply_step_frequency(feed_hold_min_hz);
+                feed_hold_state = 3;
+                return true;
+            }
+            feed_hold_count = ticks;
+            if(feed_hold_count > 250) feed_hold_count = 250;
+            feed_hold_reduction = (from_hz - feed_hold_min_hz) / feed_hold_count;
+            feed_hold_frequency = from_hz;
+            feed_hold_last_us = us_ticker_read();
+            // Stop stepping even if the 1 ms clock does not advance. At the base rate this is 300 ms.
+            feed_hold_ticks_seen = 0;
+            feed_hold_tick_limit = (uint32_t)(this->frequency * 0.3F);
+            if(feed_hold_tick_limit < feed_hold_count) feed_hold_tick_limit = feed_hold_count;
+            feed_hold_state = 2;
+            return false;
+        }
+
+        case 2:
+            if(++feed_hold_ticks_seen >= feed_hold_tick_limit) {
+                apply_step_frequency(feed_hold_min_hz);
+                feed_hold_state = 3;
+                return true;
+            }
+            if(feed_hold_count > 0) {
+                uint32_t now = us_ticker_read();
+                if((uint32_t)(now - feed_hold_last_us) >= 1000) {
+                    feed_hold_last_us = now;
+                    --feed_hold_count;
+                    feed_hold_frequency -= feed_hold_reduction;
+                    if(feed_hold_frequency < feed_hold_min_hz) feed_hold_frequency = feed_hold_min_hz;
+                    apply_step_frequency(feed_hold_frequency);
+                }
+                return false;
+            }
+            apply_step_frequency(feed_hold_min_hz);
+            feed_hold_state = 3;
+            return true;
+
+        case 3:
+            return true;
+
+        case 4: {
+            float to_hz = this->frequency;
+            float from_hz = this->applied_frequency;
+            uint32_t ticks = feed_hold_ramp_ticks(from_hz, to_hz);
+            if(ticks == 0) {
+                apply_step_frequency(to_hz);
+                feed_hold_state = 0;
+                return false;
+            }
+            feed_hold_count = ticks;
+            feed_hold_reduction = (to_hz - from_hz) / ticks;
+            feed_hold_frequency = from_hz;
+            feed_hold_last_us = us_ticker_read();
+            feed_hold_state = 5;
+            return false;
+        }
+
+        case 5:
+            if(feed_hold_count > 0) {
+                uint32_t now = us_ticker_read();
+                if((uint32_t)(now - feed_hold_last_us) >= 1000) {
+                    feed_hold_last_us = now;
+                    --feed_hold_count;
+                    feed_hold_frequency += feed_hold_reduction;
+                    if(feed_hold_frequency > this->frequency) feed_hold_frequency = this->frequency;
+                    apply_step_frequency(feed_hold_frequency);
+                }
+                return false;
+            }
+            apply_step_frequency(this->frequency);
+            feed_hold_state = 0;
+            return false;
+
+        default:
+            apply_step_frequency(this->frequency);
+            feed_hold_state = 0;
+            return false;
+    }
 }
 
 // Set the reset delay, must be called after set_frequency
@@ -136,22 +278,49 @@ void StepTicker::step_tick (void)
     //SET_STEPTICKER_DEBUG_PIN(running ? 1 : 0);
 
     // if nothing has been setup we ignore the ticks
+    if(THEKERNEL->get_feed_hold()) feed_hold_request = 1;
+
     if(!running){
+        if(feed_hold_request) {
+            // Stay stopped between blocks. Do not start the next one until the hold is released.
+            feed_hold_state = 3;
+            return;
+        }
+        if(feed_hold_state != 0 && feed_hold_state < 4) {
+            // Released while stopped. Ramp the clock back up on the next block.
+            feed_hold_state = 4;
+        }
         // check if anything new available
         if(THECONVEYOR->get_next_block(&current_block)) { // returns false if no new block is available
             running= start_next_block(); // returns true if there is at least one motor with steps to issue
-            if(!running) return;
+            if(!running) {
+                if(feed_hold_state != 0) {
+                    apply_step_frequency(this->frequency);
+                    feed_hold_state = 0;
+                }
+                return;
+            }
         }else{
+            if(feed_hold_state != 0) {
+                apply_step_frequency(this->frequency);
+                feed_hold_state = 0;
+            }
             return;
         }
     }
 
-    if(THEKERNEL->is_halted()) {
+    if(THEKERNEL->is_halted() || THECONVEYOR->motion_abort_requested()) {
         running= false;
         current_tick = 0;
         current_block= nullptr;
+        if(feed_hold_state != 0) {
+            apply_step_frequency(this->frequency);
+            feed_hold_state = 0;
+        }
         return;
     }
+
+    if(update_feed_hold()) return;
 
     bool still_moving= false;
     // foreach motor, if it is active see if time to issue a step to that motor
@@ -229,12 +398,12 @@ void StepTicker::step_tick (void)
         // do it here so there is no delay in ticks
         THECONVEYOR->block_finished();
 
-        if(THECONVEYOR->get_next_block(&current_block)) { // returns false if no new block is available
-            running= start_next_block(); // returns true if there is at least one motor with steps to issue
-
-        }else{
+        // A hold keeps the following blocks queued. The next tick latches the stopped state.
+        if(feed_hold_request || !THECONVEYOR->get_next_block(&current_block)) {
             current_block= nullptr;
             running= false;
+        }else{
+            running= start_next_block(); // returns true if there is at least one motor with steps to issue
         }
 
         // all moves finished
