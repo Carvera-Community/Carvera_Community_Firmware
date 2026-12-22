@@ -910,9 +910,9 @@
           "description": "Tool number to change to. Special numbers are 0 probe, -1 none, 999990 3D Probe",
           "default": null
         },
-        "S": {
+        "K": {
           "required": false,
-          "description": "Collet type 1–6. On an ATC machine, move to the manual tool-change position first so the collet can be swapped.",
+          "description": "Collet diameter in mm (e.g. 3.175, 6, 8; max 8). On an ATC machine, move to the manual tool-change position first so the collet can be swapped.",
           "default": null
         },
         "R": {
@@ -3360,11 +3360,11 @@
     },
     "M493.6": {
       "type": "mcode",
-      "description": "Select collet type during ATC.",
+      "description": "Set the target collet during an ATC tool change.",
       "parameters": {
-        "S": {
+        "K": {
           "required": false,
-          "description": "Collet 1–6.",
+          "description": "Collet diameter in mm (e.g. 3.175); 0 clears the target.",
           "default": null
         }
       }
