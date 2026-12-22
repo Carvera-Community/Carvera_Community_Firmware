@@ -313,6 +313,18 @@ void Kernel::protocol_from_name(const std::string& name, ProtocolMode& protocol)
     return;
 }
 
+void Kernel::set_feed_hold(bool f)
+{
+    // Jog keeps issuing moves from the loop that would stall on this flag.
+    if(f && this->conveyor != nullptr && this->conveyor->is_continuous_mode()) {
+        return;
+    }
+    this->feed_hold = f;
+    if(this->step_ticker != nullptr) {
+        this->step_ticker->request_feed_hold(f);
+    }
+}
+
 // get current state
 uint8_t Kernel::get_state()
 {
@@ -365,6 +377,7 @@ std::string Kernel::get_query_string()
         running = true;
         str.append("Home");
     } else if (state == HOLD) {
+        running = true;
         str.append("Hold");
     } else if (state == IDLE) {
         str.append("Idle");
@@ -779,7 +792,7 @@ void Kernel::call_event(_EVENT_ENUM id_event, void * argument)
     bool was_idle = true;
     if(id_event == ON_HALT) {
         this->halted = (argument == nullptr);
-        if(!this->halted && this->feed_hold) this->feed_hold= false; // also clear feed hold
+        if(!this->halted && this->feed_hold) this->set_feed_hold(false); // also clear feed hold
         was_idle = conveyor->is_idle(); // see if we were doing anything like printing
         void *returned_data;
         bool ok = PublicData::get_value( player_checksum, get_progress_checksum, &returned_data );

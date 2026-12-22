@@ -2807,6 +2807,11 @@ bool Robot::is_homed_all_axes()
     return true;
 }
 
+bool Robot::is_home_override() const
+{
+    return this->home_override;
+}
+
 void Robot::override_homed_check(bool home_override_value) {
     this->home_override = home_override_value;
     return;

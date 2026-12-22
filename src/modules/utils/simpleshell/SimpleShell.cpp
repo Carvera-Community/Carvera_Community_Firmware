@@ -1785,6 +1785,7 @@ void SimpleShell::grblDP_command( string parameters, StreamOutput *stream)
     [G92:0.000,0.000,0.000]
     [TLO:0.000]
     [PRB:0.000,0.000,0.000:0]
+    [HOME:true,true,true,false]
     */
 
     bool verbose = shift_parameter( parameters ).find_first_of("Vv") != string::npos;
@@ -1840,6 +1841,12 @@ void SimpleShell::grblDP_command( string parameters, StreamOutput *stream)
     uint8_t ps;
     std::tie(px, py, pz, ps) = THEROBOT->get_last_probe_position();
     stream->printf("[PRB:%1.4f,%1.4f,%1.4f:%d]\n", THEROBOT->from_millimeters(px), THEROBOT->from_millimeters(py), THEROBOT->from_millimeters(pz), ps);
+
+    stream->printf("[HOME:%s,%s,%s,%s]\n",
+        THEROBOT->is_homed(X_AXIS) ? "true" : "false",
+        THEROBOT->is_homed(Y_AXIS) ? "true" : "false",
+        THEROBOT->is_homed(Z_AXIS) ? "true" : "false",
+        THEROBOT->is_home_override() ? "true" : "false");
 }
 
 void SimpleShell::get_command( string parameters, StreamOutput *stream)
