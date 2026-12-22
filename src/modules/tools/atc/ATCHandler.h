@@ -59,17 +59,7 @@ private:
 		BP_COMPLETE,//job complete
 		BP_TOOL, 	//change tools
     } BEEP_STATUS;
-    typedef enum {
-        UNDEFINED = 0,
-        COLLET_3 = 1,
-        COLLET_1_8 = 2,
-        COLLET_4 = 3,
-        COLLET_6 = 4,
-        COLLET_1_4 = 5,
-        COLLET_8 = 6,
-    } COLLET_TYPE;
     
-    COLLET_TYPE target_collet_type;
     ATC_STATUS atc_status;
     
 
@@ -83,7 +73,8 @@ private:
     // clamp actions
     void clamp_tool();
     void loose_tool();
-    void home_clamp();
+    bool home_clamp();
+    bool move_atc(float distance, float rate, bool stop_on_switch);
 
     // laser detect
     bool laser_detect();
@@ -99,10 +90,10 @@ private:
     void set_tool_offset(uint8_t repeat_count = 1);
 
     //
-    void fill_change_scripts(int new_tool, bool clear_z, int old_tool, bool wait_after_empty, uint8_t colletIndex, float custom_TLO, bool activate_tool = true);
+    void fill_change_scripts(int new_tool, bool clear_z, int old_tool, bool wait_after_empty, float colletSize, float custom_TLO, bool activate_tool = true);
     void fill_drop_scripts(int old_tool);
     void fill_pick_scripts(int new_tool, bool clear_z);
-    void fill_cali_scripts(bool is_probe, bool clear_z, int repeat_count = 1, bool measure_diameter = false, int pending_tool = -1);
+    void fill_cali_scripts(bool is_probe, bool clear_z, int repeat_count = 1, int pending_tool = -1);
 
     //
     void fill_manual_drop_scripts(int old_tool);
@@ -137,7 +128,9 @@ private:
     void cor_queue_to_front();
     void cor_queue_to_back();
     void cor_queue_to_top();
-    void cor_queue_probe_module_ref();
+    void cor_finish(float x, float z, float dia);
+    void cor_finish_grid();
+    void cor_write_wcs(float new_y, float new_z, float new_r, bool write_r, float axis_y);
     void home_machine_with_pin(Gcode *gcode);
     void calibrate_set_value(Gcode *gcode);
 
@@ -205,8 +198,6 @@ private:
     float three_axis_probe_tlo_correction;
     float three_axis_probe_tdo_correction;
     bool require_probe_trigger_for_calibration;
-    bool use_3dtoolsetter;
-    float toolsetter_disk_diameter;  // Effective 3D toolsetter disk diameter for M491.3 measurement correction
     // Configurable probe position (absolute Machine Coordinate System)
     float probe_mcs_x;
     float probe_mcs_y;
@@ -236,7 +227,10 @@ private:
     struct {
         uint8_t phase;         // CorPhase in ATCHandler.cpp
         uint8_t pass;          // 1 = first measure, 2 = convergence
+        uint8_t station;       // 1, or 2 for the second X position
         bool invert_probe;
+        uint8_t wcs_index;     // WCS written, 0 = G54: the one active at the start
+        uint8_t save_mode;     // S: 0 report only, 1 write Y/Z, 2 also yaw as R, 3 also pitch to the grid
         float artifact_dia;
         float tip_r;           // probe tip radius
         float probe_travel;    // clearance * 2
@@ -249,7 +243,17 @@ private:
         float z_centerline;    // orbit centre Z: tip Z for Y probing at the axis height
         float y1, y2;          // Y contacts (tip-radius compensated)
         float y_center;        // Y CoR in MCS
-        float z_cor_mcs;       // Z CoR in MCS (from artifact probes)
+        float x_inc;           // X: station 2 distance from station 1 (0 = one station)
+        float s1_x, s1_y, s1_z; // station 1 axis point in MCS (Z as probe tip on axis)
+        float s1_dia;          // station 1 apparent artifact diameter
+        struct {               // S3: pitch ramp added to the leveling grid
+            float slope;       // Z per mm of X
+            float x_zero;      // X where the ramp is zero (tool setter)
+            float check_x;     // X travel end used to confirm the ramp
+            float ref_x, ref_y, ref_z; // Z0 reference point (MCS, Z as probe tip on axis)
+            float new_y, new_r;
+            float comp_ref, comp_check; // compensation Z before the ramp at ref_x and check_x
+        } pg;
     } a_axis_cor;
 
     float toolrack_offset_x;
@@ -342,6 +346,7 @@ private:
     bool run_diameter_touchoff_after_tlo;
     bool diameter_touchoff_use_wear_update;
     bool spindle_3dtoolsetter_enabled;
+    float target_collet_size;
     const uint8_t max_tl_mcz_values = 5;
     deque<float> tl_mcz_values = deque<float>(max_tl_mcz_values, 0.0f);
     int beep_state;

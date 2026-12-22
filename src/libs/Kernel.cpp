@@ -313,6 +313,18 @@ void Kernel::protocol_from_name(const std::string& name, ProtocolMode& protocol)
     return;
 }
 
+void Kernel::set_feed_hold(bool f)
+{
+    // Jog keeps issuing moves from the loop that would stall on this flag.
+    if(f && this->conveyor != nullptr && this->conveyor->is_continuous_mode()) {
+        return;
+    }
+    this->feed_hold = f;
+    if(this->step_ticker != nullptr) {
+        this->step_ticker->request_feed_hold(f);
+    }
+}
+
 // get current state
 uint8_t Kernel::get_state()
 {
@@ -365,6 +377,7 @@ std::string Kernel::get_query_string()
         running = true;
         str.append("Home");
     } else if (state == HOLD) {
+        running = true;
         str.append("Hold");
     } else if (state == IDLE) {
         str.append("Idle");
@@ -493,10 +506,11 @@ std::string Kernel::get_query_string()
     PublicData::get_value(laser_checksum, get_laser_status_checksum, &accessory_laser);
     n = snprintf(buf, sizeof(buf), ",%d,%d,%d,%d",
         int(this->spindle_accessories->auto_blowing_enabled()),
-        int(this->bed_cleaning->automatic_cleaning_enabled()), 0,
+        int(this->bed_cleaning->automatic_cleaning_enabled()),
+        int(this->spindle_accessories->extendout_enabled()),
         int(accessory_laser.static_removal));
 #else
-	n = snprintf(buf, sizeof(buf), ",%d,%d,%d", 0, 0, int(this->spindle_accessories->extendout_enabled()));
+	n = snprintf(buf, sizeof(buf), ",%d,%d,%d,%d", 0, 0, int(this->spindle_accessories->extendout_enabled()), 0);
 #endif
     if(n > sizeof(buf)) n= sizeof(buf);
     str.append(buf, n);
@@ -506,7 +520,7 @@ std::string Kernel::get_query_string()
     ok = PublicData::get_value( atc_handler_checksum, get_tool_status_checksum, &tool );
     if (ok) {
 
-	    n= snprintf(buf, sizeof(buf), "|T:%d,%1.3f,%d,%d", tool.active_tool, tool.tool_offset, tool.target_tool, tool.target_collet_type);
+	    n= snprintf(buf, sizeof(buf), "|T:%d,%1.3f,%d,%1.3f", tool.active_tool, tool.tool_offset, tool.target_tool, tool.target_collet_size);
         if(n > sizeof(buf)) n= sizeof(buf);
         str.append(buf, n);
     }
@@ -778,7 +792,7 @@ void Kernel::call_event(_EVENT_ENUM id_event, void * argument)
     bool was_idle = true;
     if(id_event == ON_HALT) {
         this->halted = (argument == nullptr);
-        if(!this->halted && this->feed_hold) this->feed_hold= false; // also clear feed hold
+        if(!this->halted && this->feed_hold) this->set_feed_hold(false); // also clear feed hold
         was_idle = conveyor->is_idle(); // see if we were doing anything like printing
         void *returned_data;
         bool ok = PublicData::get_value( player_checksum, get_progress_checksum, &returned_data );
@@ -1312,9 +1326,9 @@ void Kernel::set_tool_waiting(bool f) {
 	if (!this->tool_waiting) {
 		struct tool_status tool;
 		PublicData::get_value( atc_handler_checksum, get_tool_status_checksum, &tool );
-		if (tool.target_collet_type != 0){
-			uint8_t collet_type = 0;
-			PublicData::set_value( atc_handler_checksum, set_target_collet_type_checksum, &collet_type );
+		if (tool.target_collet_size != 0.0){
+			float collet_size = 0;
+			PublicData::set_value( atc_handler_checksum, set_target_collet_size_checksum, &collet_size );
 		}
 	}
 }

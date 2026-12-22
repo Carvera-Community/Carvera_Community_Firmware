@@ -26,11 +26,12 @@ private:
     bool findBed(float x, float y, float z);
     void setAdjustFunction(bool on);
     void updateCompensationTransform();
-    void print_bed_level(StreamOutput *stream);
+    void print_bed_level(StreamOutput *stream, bool short_output = false);
     void doCompensation(float *target, bool inverse, bool debug);
     void reset_bed_level();
     void save_grid(StreamOutput *stream);
     bool load_grid(StreamOutput *stream);
+    bool add_x_ramp(float x_zero, float slope, StreamOutput *stream);
 
     // Flex compensation methods
     bool doFlexMeasurement(Gcode *gc);

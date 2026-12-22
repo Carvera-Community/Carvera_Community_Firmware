@@ -109,9 +109,10 @@ static unsigned int pwm_clock_mhz;
 
 void pwmout_init(pwmout_t* obj, PinName pin) {
     // determine the channel
-    PWMName pwm = (PWMName)pinmap_peripheral(pin, PinMap_PWM);
-    if (pwm == (uint32_t)NC)
+    uint32_t pwm_channel = pinmap_peripheral(pin, PinMap_PWM);
+    if (pwm_channel == (uint32_t)NC)
         error("PwmOut pin mapping failed");
+    PWMName pwm = (PWMName)pwm_channel;
 
 #if defined(TARGET_LPC1768) || defined(TARGET_LPC2368)
     obj->pwm = pwm;

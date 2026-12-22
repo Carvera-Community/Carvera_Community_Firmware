@@ -27,10 +27,11 @@ static const PinMap PinMap_DAC[] = {
 };
 
 void analogout_init(dac_t *obj, PinName pin) {
-    obj->dac = (DACName)pinmap_peripheral(pin, PinMap_DAC);
-    if (obj->dac == (uint32_t)NC) {
+    uint32_t dac_channel = pinmap_peripheral(pin, PinMap_DAC);
+    if (dac_channel == (uint32_t)NC) {
         error("DAC pin mapping failed");
     }
+    obj->dac = (DACName)dac_channel;
 
     // power is on by default, set DAC clk divider is /4
     LPC_SC->PCLKSEL0 &= ~(0x3 << 22);

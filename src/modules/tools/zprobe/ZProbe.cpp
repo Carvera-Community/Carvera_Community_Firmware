@@ -126,6 +126,7 @@ void ZProbe::config_load()
         zprobe_checksum, require_probe_trigger_for_calibration_checksum)->as_bool(true);
     this->halt_pending = false;
     this->probe_triggered = false;
+    this->probe_crash_count = 0;
 
     // get strategies to load
     vector<uint16_t> modules;
@@ -377,13 +378,10 @@ uint32_t ZProbe::read_calibrate(uint32_t dummy)
                 calibrate_pin_position = STEPPER[Z_AXIS]->get_current_position();
             }
 
-            if (!probing || probe_detected || (tlo_calibrating && probe_tool_tlo_toolsetter_only && check_probe_tool() > 0)) {
+            if (!probing || probe_detected) {
                 // if we are not probing, e.g. doing a regular TLO calibration,
                 // or the configured trigger condition is met, stop all motors
                 // as it may be a delta.
-                // or we are probing and the probe was detected, or this probe-tool
-                // TLO calibration is configured to stop on the toolsetter alone,
-                // then we signal the motors to stop.
                 for (auto &a : THEROBOT->actuators) a->stop_moving();
                 cali_debounce = 0;
             } else {
@@ -1279,9 +1277,7 @@ bool ZProbe::fast_slow_probe_sequence(int axis, int direction){
     //store position
     THEROBOT->get_current_machine_position(mpos);
     // current_position/mpos includes the compensation transform so we need to get the inverse to get actual position
-    if(THEKERNEL->is_flex_compensation_active()) {
-        if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
-    }
+    if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
 
     // if probing x positive then the output goes to the positive out and vice versa
     if (axis == 0){
@@ -1479,9 +1475,7 @@ void ZProbe::probe_bore(bool calibration) //M461
     //save center position to use later
     THEROBOT->get_current_machine_position(mpos);
     // current_position/mpos includes the compensation transform so we need to get the inverse to get actual position
-    if(THEKERNEL->is_flex_compensation_active()) {
-        if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
-    }
+    if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
     out_coords.origin_x = mpos[0];
     out_coords.origin_y = mpos[1];
 
@@ -1616,9 +1610,7 @@ void ZProbe::probe_boss(bool calibration) //M462
     //save center position to use later
     THEROBOT->get_current_machine_position(mpos);
     // current_position/mpos includes the compensation transform so we need to get the inverse to get actual position
-    if(THEKERNEL->is_flex_compensation_active()) {
-        if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
-    }
+    if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
     out_coords.origin_x = mpos[0];
     this->out_coords.origin_y = mpos[1];
     this->param.clearance_world_pos = mpos[2]; //test old_mpos[2];
@@ -1778,9 +1770,7 @@ void ZProbe::probe_insideCorner() //M463
     //save center position to use later
     THEROBOT->get_current_machine_position(mpos);
     // current_position/mpos includes the compensation transform so we need to get the inverse to get actual position
-    if(THEKERNEL->is_flex_compensation_active()) {
-        if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
-    }
+    if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
     out_coords.origin_x = mpos[0];
     out_coords.origin_y = mpos[1];
 
@@ -1872,9 +1862,7 @@ void ZProbe::probe_outsideCorner() //M464
     //save center position to use later
     THEROBOT->get_current_machine_position(mpos);
     // current_position/mpos includes the compensation transform so we need to get the inverse to get actual position
-    if(THEKERNEL->is_flex_compensation_active()) {
-        if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
-    }
+    if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
     out_coords.origin_x = mpos[0];
     out_coords.origin_y = mpos[1];
     param.clearance_world_pos = mpos[2];
@@ -2051,9 +2039,7 @@ void ZProbe::probe_axisangle(bool probe_a_axis, bool probe_with_offset) //M465
     //save center position to use later
     THEROBOT->get_current_machine_position(mpos);    // current_position/mpos includes the compensation transform so we need to get the inverse to get actual position
     a_axis_pos = THEROBOT->actuators[3]->get_current_position();
-    if(THEKERNEL->is_flex_compensation_active()) {
-        if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
-    }
+    if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
     out_coords.origin_x = mpos[0];
     out_coords.origin_y = mpos[1];
     param.clearance_world_pos = mpos[2];
@@ -2296,9 +2282,7 @@ void ZProbe::probe_square(){
     //save center position to use later
     THEROBOT->get_current_machine_position(mpos);
     // current_position/mpos includes the compensation transform so we need to get the inverse to get actual position
-    if(THEKERNEL->is_flex_compensation_active()) {
-        if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
-    }
+    if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
 
     // used for starting position
     out_coords.origin_x = mpos[0];

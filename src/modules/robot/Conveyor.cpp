@@ -217,7 +217,7 @@ void Conveyor::check_queue(bool force)
 
 bool Conveyor::set_continuous_mode(bool f)
 {
-    continuous_mode= 1;
+    continuous_mode = f ? 1 : 0;
     return true;
     /*
     if(f) {

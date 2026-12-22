@@ -72,6 +72,7 @@ enum HALT_REASON {
 	POWER_OVERHEATED		= 14,
 	NON_HOME				= 15,
 	CRASH_DETECTED			= 16,
+	ATC_CLAMPING_ISSUE		= 17,
 	// Need to reset when triggered
 	HARD_LIMIT				= 21,
 	MOTOR_ERROR_X			= 22,
@@ -144,7 +145,7 @@ class Kernel {
         bool is_grbl_mode() const { return grbl_mode; }
         bool is_ok_per_line() const { return ok_per_line; }
 
-        void set_feed_hold(bool f) { feed_hold= f; }
+        void set_feed_hold(bool f);
         bool get_feed_hold() const { return feed_hold; }
         bool is_feed_hold_enabled() const { return enable_feed_hold; }
         void set_bad_mcu(bool b) { bad_mcu= b; }
