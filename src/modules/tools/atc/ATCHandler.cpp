@@ -2325,7 +2325,18 @@ void ATCHandler::on_gcode_received(void *argument)
             const bool park = gcode->subcode == 4;
             if(!review.matches(gcode->get_int('Q'), gcode->get_int('I'), gcode->get_uint('R')) ||
                review.recovery != (park ? PcbReview::point : PcbReview::docked)) return;
-            if(atc_status != NONE || THEKERNEL->is_aborted() || THEKERNEL->is_halted() ||
+            int seconds = gcode->get_int('D');
+            if(park && seconds != 0 && seconds != 60 && seconds != 300) return;
+            if(!park && !review.pickup_allowed(us_ticker_read())) {
+                gcode->stream->printf("PCB WAIT %d %d %u\r\n", review.job, review.index, review.revision);
+                return;
+            }
+            char pins[2] = {};
+            const bool released = PublicData::get_value(zprobe_checksum, get_zprobe_pin_states_checksum, pins)
+                               && !pins[0];
+            if(!released || (park && (!(fabsf(THEROBOT->get_axis_position(Z_AXIS) - review.hold_z) < 0.002F) ||
+                                      THEROBOT->get_tool_not_calibrated())) ||
+               atc_status != NONE || THEKERNEL->is_aborted() || THEKERNEL->is_halted() ||
                THEKERNEL->get_laser_mode() || !THEROBOT->is_homed_all_axes() ||
                THEKERNEL->factory_set->MachineModel != CARVERA || !(THEKERNEL->factory_set->FuncSetting & (1<<2)) ||
                !is_custom_tool_defined(0) || active_tool != (park ? 0 : -1)) {
@@ -2334,6 +2345,7 @@ void ATCHandler::on_gcode_received(void *argument)
                 THEKERNEL->call_event(ON_HALT, nullptr);
                 return;
             }
+            if(park) review.begin_charge(seconds);
             review.recovery = park ? PcbReview::parking : PcbReview::picking;
             // Use the normal C1 rack checks, clearance moves and T0 calibration.
             Gcode change(park ? "M6T-1" : "M6T0", gcode->stream);
@@ -3025,7 +3037,12 @@ void ATCHandler::on_gcode_received(void *argument)
 			}
 		} else if (gcode->m == 495) {
             const int pcb_job = gcode->get_int('Q');
-            if(pcb_job) THEKERNEL->pcb_review.recoverable = gcode->get_int('U') == 1;
+            if(pcb_job) {
+                int mode = gcode->get_int('U');
+                THEKERNEL->pcb_review.recoverable = mode >= 1 && mode <= 3;
+                THEKERNEL->pcb_review.retry_misses = mode == 2 || mode == 3;
+                THEKERNEL->pcb_review.adaptive = mode == 3;
+            }
             if (gcode->has_letter('Q') && (pcb_job <= 0 || pcb_job != THEKERNEL->pcb_review.job ||
                     gcode->subcode || !THEROBOT->is_homed_all_axes() || THEKERNEL->get_laser_mode() ||
                     !gcode->has_letter('X') || !gcode->has_letter('Y') || !gcode->has_letter('A') ||

@@ -32,6 +32,10 @@ private:
     pcb::Surface surface{};
     float scan_height, scan_clearance_z;
     int pcb_retries;
+    int missed_index = -1;
+    bool at_pcb_clearance() const;
+    bool hold_miss(StreamOutput *stream, int id);
+    bool run_grid(StreamOutput *stream, int id, bool resume);
     bool pcb_map = false;
     bool pcb_failed = false;
     void reject_pcb();

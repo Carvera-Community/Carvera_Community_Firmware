@@ -235,8 +235,100 @@ static void playback()
     assert(!review.accept(32));
 }
 
+static void interrupted_scan()
+{
+    using pcb::Touch;
+    assert(pcb::completed_descent(-100, -106, 6, 6));
+    assert(!pcb::completed_descent(-100, -106, NAN, 6));
+    assert(!pcb::completed_descent(-100, -106, 5.9F, 6));
+    assert(!pcb::completed_descent(-100, -94, -6, 6));
+    int attempts = 0;
+    assert(pcb::retry_miss([&]() { ++attempts; return Touch::missed; },
+                           []() { return false; }) == Touch::unsafe && attempts == 1);
+    attempts = 0;
+    assert(pcb::retry_miss([&]() { return ++attempts == 1 ? Touch::missed : Touch::valid; },
+                           []() { return true; }) == Touch::valid && attempts == 2);
+    attempts = 0;
+    assert(pcb::retry_miss([&]() { ++attempts; return Touch::unsafe; },
+                           []() { assert(false); return true; }) == Touch::unsafe && attempts == 1);
+
+    // Reproduce the stopped 5x5 job, including misses on reversed rows.
+    for(int stop : {9, 20, 24}) {
+        float grid[25];
+        pcb::Surface surface{grid, 5, 5, 19.8035F, 12.3035F};
+        int visits[25] = {}, waits = 0;
+        bool repaired = false;
+        auto measure = [&](int i, const char *stage, float& z) {
+            z = 0.015F;
+            if(strcmp(stage, "grid")) return true;
+            ++visits[i];
+            if(i != stop || repaired) return true;
+            return pcb::retry_miss([&]() {
+                int n = 0;
+                bool ok = pcb::measure(0.02F, z, [&](float& raw) -> const char* {
+                    if(++n == 3) return "missed trigger";
+                    raw = 0.110F;
+                    return nullptr;
+                }, [](const pcb::Samples& set, int retry, const char*) {
+                    assert(!retry && set.raw[0] == set.raw[1] && std::isnan(set.raw[2]));
+                });
+                return ok ? Touch::valid : Touch::missed;
+            }, [&]() { ++waits; return true; }) == Touch::valid;
+        };
+        auto flag = [](int, float) { assert(false); };
+        assert(surface.scan(0.020F, 0.150F, measure, flag));
+        assert(waits == 1 && surface.point_index() == stop && std::isnan(grid[stop]));
+        if(stop == 20) assert(surface.cursor == 20 && visits[21] == 0);
+        assert(!surface.verify_reference(0.020F, [](int, const char*, float& z) { z = 0.1F; return true; }));
+        repaired = true;
+        assert(surface.verify_reference(0.020F, measure));
+        assert(!surface.continue_scan(0.020F, 0.150F, measure, flag));
+        assert(surface.cursor == 25);
+        for(int i = 0; i < 25; ++i) assert(visits[i] == 1 + (i == stop) && grid[i] == 0);
+    }
+}
+
+static void adaptive_and_charging()
+{
+    for(bool adaptive : {true, false}) {
+        float grid[25];
+        pcb::Surface surface{grid, 5, 5, 20, 12};
+        int touches = 0;
+        auto measure = [&](int i, const char *stage, float& z) {
+            const float prediction = adaptive && !strcmp(stage, "grid") ? surface.expected_height(i) : NAN;
+            return pcb::measure(0.02F, z, [&](float& raw) -> const char* {
+                ++touches;
+                raw = 0.015F;
+                return nullptr;
+            }, [](const pcb::Samples&, int, const char*) {}, prediction);
+        };
+        assert(!surface.scan(0.02F, 0.15F, measure, [](int, float) { assert(false); }));
+        assert(touches == (adaptive ? 49 : 81));
+    }
+    int n = 0;
+    float value;
+    assert(pcb::measure(0.02F, value, [&](float& raw) -> const char* {
+        ++n;
+        raw = 0.125F;
+        return nullptr;
+    }, [](const pcb::Samples&, int, const char*) {}, 0.0F) && n == 3);
+    PcbReview r;
+    r.begin_charge(60);
+    const uint32_t t = 0xff000000U;
+    assert(!r.pickup_allowed(t));
+    assert(r.voltage_report(3.8F, t) == 60);
+    assert(r.voltage_report(3.8F, t+59000000U) == 1 && !r.pickup_allowed(t+59000000U));
+    assert(r.voltage_report(3.6F, t+60000000U) == 0 && !r.pickup_allowed(t+60000000U));
+    assert(!r.voltage_report(3.8F, t+61000000U) && r.pickup_allowed(t+61000000U));
+    assert(!r.pickup_allowed(t+67000000U));
+    r.begin_charge(300);
+    assert(!r.pickup_allowed(t) && r.voltage_report(3.8F, t) == 300);
+}
+
 int main()
 {
+    interrupted_scan();
+    adaptive_and_charging();
     samples();
     maps();
     partial_bottom();

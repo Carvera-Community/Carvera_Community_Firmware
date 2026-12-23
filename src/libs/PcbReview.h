@@ -3,6 +3,7 @@
 #include <cstring>
 #include <cstdlib>
 #include <cmath>
+#include <cstdint>
 
 // One controller run, from buffered setup through the first file line.
 struct PcbReview {
@@ -10,6 +11,29 @@ struct PcbReview {
     bool pending = false;
     bool approved = false;
     bool recoverable = false;
+    bool retry_misses = false;
+    bool adaptive = false;
+    bool missed = false;
+    float hold_z = NAN;
+    int charge_seconds = 0;
+    uint32_t charge_start = 0, last_voltage = 0;
+    bool monitoring = false, charged = false;
+
+    void begin_charge(int seconds) {
+        charge_seconds = seconds;
+        monitoring = charged = false;
+    }
+    int voltage_report(float volts, uint32_t now) {
+        if(!monitoring) charge_start = now;
+        monitoring = true;
+        last_voltage = now;
+        int remaining = charge_seconds - int((now - charge_start) / 1000000U);
+        charged = remaining <= 0 && volts >= 3.70F && volts <= 4.2F;
+        return remaining > 0 ? remaining : 0;
+    }
+    bool pickup_allowed(uint32_t now) const {
+        return !charge_seconds || (charged && now - last_voltage < 5000000U);
+    }
     enum Recovery { none, point, parking, docked, picking, checking };
     Recovery recovery = none;
     int index = -1;
