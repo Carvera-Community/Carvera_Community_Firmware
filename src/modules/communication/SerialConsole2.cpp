@@ -91,7 +91,8 @@ void SerialConsole2::on_main_loop(void * argument) {
             	   if (gc.get_value('V') <= 4.2) {
                 	   this->wp_voltage = gc.get_value('V');
                 	   // compare voltage value and switch probe charger
-                	   if (this->wp_voltage <= this->min_voltage) {
+                       if (THEKERNEL->pcb_review.start_charging(wp_voltage, max_voltage) ||
+                           this->wp_voltage <= this->min_voltage) {
                 		   struct pad_switch pad;
                            bool ok = PublicData::get_value(switch_checksum, probecharger_checksum, 0, &pad);
                            if (!ok || !pad.state) {

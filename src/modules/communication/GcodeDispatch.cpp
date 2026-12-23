@@ -192,10 +192,12 @@ try_again:
 				}
 
                 // A queued host move must not run while the file player awaits PCB approval.
-                if(THEKERNEL->pcb_review.pending &&
+                if(THEKERNEL->pcb_review.held() && !new_message.pcb_internal &&
                    (gcode->has_g || first_char == 'T' || first_char == 'S' ||
                     (gcode->has_m && (gcode->m == 3 || gcode->m == 4 || gcode->m == 6 ||
-                                      gcode->m == 370 || gcode->m == 495 || gcode->m == 561)))) {
+                                      gcode->m == 370 || gcode->m == 495 || gcode->m == 561 ||
+                                      gcode->m == 565 || gcode->m == 670 || gcode->m == 496 ||
+                                      (gcode->m >= 490 && gcode->m <= 493))))) {
                     new_message.stream->printf("ERROR: PCB map awaiting review\r\n");
                     delete gcode;
                     THEKERNEL->set_halt_reason(PROBE_FAIL);

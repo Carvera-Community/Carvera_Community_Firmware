@@ -2320,6 +2320,30 @@ void ATCHandler::on_gcode_received(void *argument)
     Gcode *gcode = static_cast<Gcode*>(argument);
 
     if (gcode->has_m) {
+        if(gcode->m == 376 && (gcode->subcode == 4 || gcode->subcode == 5)) {
+            auto& review = THEKERNEL->pcb_review;
+            const bool park = gcode->subcode == 4;
+            if(!review.matches(gcode->get_int('Q'), gcode->get_int('I'), gcode->get_uint('R')) ||
+               review.recovery != (park ? PcbReview::point : PcbReview::docked)) return;
+            if(atc_status != NONE || THEKERNEL->is_aborted() || THEKERNEL->is_halted() ||
+               THEKERNEL->get_laser_mode() || !THEROBOT->is_homed_all_axes() ||
+               THEKERNEL->factory_set->MachineModel != CARVERA || !(THEKERNEL->factory_set->FuncSetting & (1<<2)) ||
+               !is_custom_tool_defined(0) || active_tool != (park ? 0 : -1)) {
+                gcode->stream->printf("ERROR: Cannot perform PCB probe change safely\r\n");
+                THEKERNEL->set_halt_reason(PROBE_FAIL);
+                THEKERNEL->call_event(ON_HALT, nullptr);
+                return;
+            }
+            review.recovery = park ? PcbReview::parking : PcbReview::picking;
+            // Use the normal C1 rack checks, clearance moves and T0 calibration.
+            Gcode change(park ? "M6T-1" : "M6T0", gcode->stream);
+            on_gcode_received(&change);
+            if(atc_status == NONE && !THEKERNEL->is_halted()) {
+                THEKERNEL->set_halt_reason(PROBE_FAIL);
+                THEKERNEL->call_event(ON_HALT, nullptr);
+            }
+            return;
+        }
     	// gcode->stream->printf("Has m: %d\r\n", gcode->m);
     	if (gcode->m == 6 && gcode->has_letter('T')) {
     		// gcode->stream->printf("Has t\r\n");
@@ -3001,6 +3025,7 @@ void ATCHandler::on_gcode_received(void *argument)
 			}
 		} else if (gcode->m == 495) {
             const int pcb_job = gcode->get_int('Q');
+            if(pcb_job) THEKERNEL->pcb_review.recoverable = gcode->get_int('U') == 1;
             if (gcode->has_letter('Q') && (pcb_job <= 0 || pcb_job != THEKERNEL->pcb_review.job ||
                     gcode->subcode || !THEROBOT->is_homed_all_axes() || THEKERNEL->get_laser_mode() ||
                     !gcode->has_letter('X') || !gcode->has_letter('Y') || !gcode->has_letter('A') ||
@@ -3385,6 +3410,8 @@ void ATCHandler::on_main_loop(void *argument)
         	THEKERNEL->streams->printf("%s\r\n", this->script_queue.front().c_str());
 			struct SerialMessage message;
 			message.message = this->script_queue.front();
+            message.pcb_internal = THEKERNEL->pcb_review.recovery == PcbReview::parking ||
+                                   THEKERNEL->pcb_review.recovery == PcbReview::picking;
 			message.stream = THEKERNEL->streams;
 			message.line = 0;
 			this->script_queue.pop();
@@ -3416,6 +3443,20 @@ void ATCHandler::on_main_loop(void *argument)
 
 		// if we were printing from an M command from pronterface we need to send this back
 		THEKERNEL->streams->printf("Done ATC\r\n");
+        auto& review = THEKERNEL->pcb_review;
+        if(review.recovery == PcbReview::parking || review.recovery == PcbReview::picking) {
+            const bool parked = review.recovery == PcbReview::parking;
+            if(active_tool != (parked ? -1 : 0) || (!parked && THEROBOT->get_tool_not_calibrated())) {
+                THEKERNEL->set_halt_reason(PROBE_FAIL);
+                THEKERNEL->call_event(ON_HALT, nullptr);
+                return;
+            }
+            review.recovery = parked ? PcbReview::docked : PcbReview::checking;
+            review.request_charge = parked;
+            if(parked) {
+                THEKERNEL->streams->printf("PCB DOCKED %d %d %u\r\n", review.job, review.index, review.revision);
+            }
+        }
     } else if (g28_triggered) {
 		THEKERNEL->streams->printf("G28 means goto clearance position on CARVERA\n");
 		THEROBOT->push_state();
@@ -3677,6 +3718,8 @@ void ATCHandler::rapid_move(bool mc, float x, float y, float z, float a, float b
     // send as a command line as may have multiple G codes in it
     struct SerialMessage message;
     message.message = cmd;
+    message.pcb_internal = THEKERNEL->pcb_review.recovery == PcbReview::parking ||
+                           THEKERNEL->pcb_review.recovery == PcbReview::picking;
     delete [] cmd;
 
     message.stream = &(StreamOutput::NullStream);

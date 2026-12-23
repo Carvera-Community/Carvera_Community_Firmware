@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LevelingStrategy.h"
+#include "PcbProbe.h"
 
 #include <string>
 #include <tuple>
@@ -19,11 +20,18 @@ public:
     bool handleGcode(Gcode* gcode);
     bool handleConfig();
     void cancel_pcb();
+    void retry_pcb();
 
 private:
 
     bool doProbe(Gcode *gc);
     bool probe_pcb(StreamOutput *stream, float height, int id);
+    bool pcb_cancelled() const;
+    bool measure_pcb(StreamOutput *stream, int index, const char *stage, float& value);
+    bool finish_pcb(StreamOutput *stream, int id);
+    pcb::Surface surface{};
+    float scan_height, scan_clearance_z;
+    int pcb_retries;
     bool pcb_map = false;
     bool pcb_failed = false;
     void reject_pcb();

@@ -201,6 +201,10 @@ void ZProbe::config_load()
 
 void ZProbe::on_main_loop(void *argument)
 {
+    if(cart_grid && THEKERNEL->pcb_review.recovery == PcbReview::checking) {
+        cart_grid->retry_pcb();
+        return;
+    }
     bool keep_3d_probe_powered = CARVERA_AIR == THEKERNEL->factory_set->MachineModel;
 #if defined(MACHINE_FAMILY_Z1)
     keep_3d_probe_powered = true;
@@ -984,6 +988,10 @@ void ZProbe::calibrate_Z(Gcode *gcode)
 
     if (this->calibrate_pin.get()) {
         gcode->stream->printf("error: ZCalibrate triggered before move, aborting command.\n");
+        if(THEKERNEL->pcb_review.recovery == PcbReview::picking) {
+            THEKERNEL->set_halt_reason(CALIBRATE_FAIL);
+            THEKERNEL->call_event(ON_HALT, nullptr);
+        }
         return;
     }
 
@@ -1112,6 +1120,7 @@ void ZProbe::coordinated_move(float x, float y, float z, float feedrate, bool re
     THEROBOT->push_state();
     struct SerialMessage message;
     message.message = cmd;
+    message.pcb_internal = THEKERNEL->pcb_review.recovery == PcbReview::checking;
     delete [] cmd;
 
     message.stream = &(StreamOutput::NullStream);

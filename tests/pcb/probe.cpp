@@ -112,8 +112,98 @@ static void partial_bottom()
     assert(offsets[5] - patch.predict(5) < -0.77F);
     assert(offsets[14] - patch.predict(14) < -0.69F);
     assert(std::isnan(patch.predict(9)));
+    assert(fabsf(patch.estimate(5, 0.020F) - 0.1825F) < 0.00001F);
+    assert(fabsf(patch.estimate(14, 0.020F) - 0.2050F) < 0.00001F);
     assert(fabsf(offsets[9] - (offsets[8]+offsets[10])/2 + 0.3875F) < 0.00001F);
     assert(!patch.validate(0.15F, [](int, float, float&, int) { assert(false); return false; }));
+}
+
+static void recovery()
+{
+    float grid[25];
+    pcb::Surface s{grid, 5, 5, 20, 12};
+    // A persistent depression is eligible only after the reference still agrees.
+    const float first = -0.035F;
+    auto fault = [&](int i, const char *, float& z) {
+        z = first + (i == 12 ? -0.705F : 0.0F);
+        return true;
+    };
+    assert(s.scan(0.020F, 0.150F, fault, [](int i, float) { assert(i == 12); }));
+    assert(s.unresolved == 12 && s.reference == first && s.end == first);
+    assert(std::isnan(s.estimate(0, 0.020F)));
+    assert(s.estimate(12, 0.020F) == 0.0F);
+    grid[12] = s.estimate(12, 0.020F);
+    assert(s.suspect(0.150F) == -1);
+
+    // The estimate remains relative to the original slow reference on a slope.
+    for(int i = 0; i < 25; ++i) grid[i] = 0.05F*(i%5) + 0.025F*(i/5);
+    grid[12] = -0.705F;
+    assert(fabsf(s.estimate(12, 0.020F) - 0.150F) < 0.00001F);
+    grid[6] = grid[7] = NAN;
+    assert(s.suspect(0.150F) == 6);
+    const int expected[] = {0, 6, 7, 12, 0};
+    int n = 0;
+    assert(s.retry(12, 0.020F, 0.150F, [&](int i, const char *, float& z) {
+        assert(n < 5 && i == expected[n++]);
+        z = first + 0.05F*(i%5) + 0.025F*(i/5);
+        return true;
+    }));
+    assert(n == 5 && s.suspect(0.150F) == -1 && s.reference == first);
+    assert(fabsf(grid[12] - 0.150F) < 0.00001F);
+
+    for(int fail = 0; fail < 3; ++fail) {
+        n = 0;
+        assert(!s.retry(12, 0.020F, 0.150F, [&](int i, const char *, float& z) {
+            z = first;
+            if(n++ == fail) {
+                if(i == 0) z += 0.05F; // changed reference after reseating
+                else return false; // missed trigger
+            }
+            return true;
+        }));
+        assert(n == fail+1);
+    }
+    auto drift = [&](int i, const char *stage, float& z) {
+        fault(i, stage, z);
+        if(!strcmp(stage, "end")) z += 0.1F;
+        return true;
+    };
+    assert(s.scan(0.020F, 0.150F, drift, [](int, float) {}));
+    assert(s.unresolved == -1);
+    for(float& z : grid) z = NAN;
+    assert(std::isnan(s.estimate(12, 0.020F)));
+}
+
+static void recovery_hold()
+{
+    PcbReview r;
+    r.start(31);
+    r.recoverable = true;
+    r.flag(12);
+    assert(r.matches(31, 12, 1));
+    assert(!r.matches(31, 11, 1) && !r.matches(32, 12, 1));
+    for(auto phase : {PcbReview::point, PcbReview::parking, PcbReview::docked,
+                      PcbReview::picking, PcbReview::checking}) {
+        r.recovery = phase;
+        assert(r.next(nullptr) == PcbReview::hold);
+        assert(r.next("M6T1") == PcbReview::hold);
+        assert(r.next("G1 Z-0.10") == PcbReview::hold);
+        assert(!r.accept(31) && !r.request(31));
+    }
+    r.recovery = PcbReview::docked;
+    r.request_charge = true;
+    assert(!r.start_charging(0, 4.1F));
+    assert(r.start_charging(3.87F, 4.1F));
+    assert(!r.start_charging(3.87F, 4.1F));
+    r.request_charge = true;
+    assert(!r.start_charging(4.1F, 4.1F));
+    r.flag(12);
+    assert(!r.matches(31, 12, 1) && r.matches(31, 12, 2));
+    r.recovery = PcbReview::none;
+    assert(r.request(31) && r.next(nullptr) == PcbReview::hold);
+    assert(r.accept(31) && r.next(nullptr) == PcbReview::run);
+    r.start(0);
+    assert(!r.matches(31, 12, 2) && !r.recoverable);
 }
 
 static void playback()
@@ -151,5 +241,7 @@ int main()
     maps();
     partial_bottom();
     playback();
+    recovery();
+    recovery_hold();
     puts("PCB probe tests passed");
 }

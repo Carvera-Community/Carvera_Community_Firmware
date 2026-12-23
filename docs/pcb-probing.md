@@ -17,15 +17,26 @@ Two optional SD settings are in mm. Both are trial values.
 | `leveling-strategy.rectangular-grid.pcb_max_spread` | 0.020 | Maximum range within three touches and maximum disagreement at the same reference location |
 | `leveling-strategy.rectangular-grid.pcb_max_residual` | 0.150 | Maximum absolute departure from a local plane at a grid point |
 
-A wide spread discards all three contacts and allows one fresh set. Only the median of a passing set enters the grid. Each fit uses the other eight points in a 3×3 window, weighted by inverse squared distance in mm. The window shifts inward at edges. The largest departure gets a new measurement first. Only an actual passing measurement can replace it. The firmware checks the whole grid again after each such change. It rejects persistent deviations, more than three spatial rechecks, or a drifting reference. It logs machine XY, raw heights relative to the fast find, median, spread, retry and result. The printed grid contains offsets from the slow reference.
+A wide spread discards all three contacts and allows one fresh set. Only the median of a passing set enters the grid. Each fit uses the other eight points in a 3×3 window, weighted by inverse squared distance in mm. The window shifts inward at edges. The largest departure gets a new measurement first. The firmware checks the whole grid after each change. A drifting or suspect reference always stops the job. It logs machine XY, raw heights relative to the fast find, median, spread, retry and result. The printed grid contains offsets from the slow reference.
 
 A smooth but wrong surface can still pass. Review the map and the workholding. A repeatable hole, a moving board or real curvature can cause rejection. Inspect the location before rescanning.
 
+## Recovering a suspect point
+
+The matching Controller holds the job before milling if a non-reference point still has a wide spread after both sets, a spatial recheck still disagrees, or the scan has exhausted its three automatic spatial rechecks. The probe must have released and the original reference must still pass. The grid stays in RAM with compensation disabled.
+
+* **Use estimate** applies the displayed offset only at the flagged XY. The first slow reference is zero. The estimate uses the median of the adjacent offsets, excluding the suspect point and gaps. Within the same-point tolerance of zero it uses the first reference height directly. Fewer than three available neighbors or an unchanged estimate disables the button. No Z entry is needed. Inspect for holes, real board features and movement before accepting an estimate.
+* **Retry now** checks the original reference, remeasures the flagged point and other gaps, refits the surface and checks the reference again. It can recheck up to three additional outliers. Persistent problems return to the operator.
+* **Park to charge** returns T0 through the C1 tool changer. Keep the machine powered, the work clamped and the travel path clear. The next valid voltage report below the configured cutoff requests charging. The usual upper cutoff remains active. Check the probe's yellow indicator as described in [Makera's probe instructions](https://wiki.makera.com/en/carvera/manual/tool-kit). The displayed voltage is the last report and may be stale. **Pick up probe and retry** retrieves T0, recalibrates its length and runs the selective retry. Charging never starts a retry automatically.
+* **Abort job** discards the held grid. A missed trigger, stuck probe, failed tool change or invalid reference requires a fresh scan. Unlocking after a halt cannot recover a discarded grid.
+
+Each recovery command carries the job ID, point index and current revision. Every correction goes through whole-grid validation and a separate final map review. Estimated points are listed with one-based column and row numbers from the front left. An estimate can hide a real depression. Abort if the setup has moved or the surface is uncertain.
+
 ## Controller and playback
 
-The Controller checks support with M376 Q followed by a per-run ID. After a matching reply it buffers setup, including M495 with that Q value, then starts `play` with the matching `-Q` option. The file player clears the old grid and allows setup only. The scan sends one indexed `PCB POINT` per location and a `PCB REVIEW` summary. The Controller checks the ID, dimensions and completeness of the map. Confirm sends M376.1 with the same ID, enabling compensation and releasing playback. Cancel aborts. Loss of the Controller during review leaves the file held. Abort and start a fresh scan after reconnecting.
+The Controller requests recovery support with M376 Q followed by a per-run ID and R1. After a matching R1 reply it buffers setup, including M495 with that Q value and U1, then starts `play` with the matching `-Q` option. The file player clears the old grid and allows setup only. The scan sends one indexed `PCB POINT` per location and a `PCB REVIEW` summary. The Controller checks the ID, dimensions and completeness of the map. Confirm sends M376.1 with the same ID, enabling compensation and releasing playback. Cancel aborts. Loss of the Controller during review leaves the file held. Abort and start a fresh scan after reconnecting.
 
-A rejected scan raises a probe halt. The halt handlers discard motion, automation scripts and file playback. After a failed PCB scan, saved grid loading is blocked until an explicit grid clear or a successful scan. A PCB job cannot use the last-job shortcut. Always scan again after moving or flipping stock.
+Standalone scans and older Controllers without U1 retain the halt on unresolved readings. A rejected scan raises a probe halt. The halt handlers discard motion, automation scripts and file playback. After a failed PCB scan, saved grid loading is blocked until an explicit grid clear or a successful scan. A PCB job cannot use the last-job shortcut. Always scan again after moving or flipping stock.
 
 ## Validation
 
@@ -34,7 +45,7 @@ Run the host tests from the repository root.
 ```sh
 c++ -std=c++17 -Isrc -Wall -Wextra -Werror tests/pcb/probe.cpp -o /tmp/pcb-probe-test
 /tmp/pcb-probe-test
-./build/build.sh --clean VERSION=2.3.1c-pcb
+./build/build.sh --clean VERSION=2.3.1c-pcb2
 ```
 
 Before installation, record versions, preserve the full SD contents and calibration data, and verify recovery with the matching stock files. See [firmware installation and recovery](../DEVELOPER.md#flashing-the-firmware). Run two or three identical probe-only scans on unchanged uncut stock first. Compare matching XY points across runs and compare the reference independently. Repeat on a rigid flat surface if spikes move.
