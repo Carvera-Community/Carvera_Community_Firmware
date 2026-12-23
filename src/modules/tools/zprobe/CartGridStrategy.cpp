@@ -85,6 +85,7 @@
 */
 
 #include "CartGridStrategy.h"
+#include "PcbProbe.h"
 #include "libs/FirmwareFileSystem.h"
 
 #include "Kernel.h"
@@ -165,6 +166,8 @@ bool CartGridStrategy::handleConfig()
 
     this->force_debug = false;
 
+    pcb_spread = THEKERNEL->config->value(leveling_strategy_checksum, cart_grid_leveling_strategy_checksum, CHECKSUM("pcb_max_spread"))->as_number(0.020F);
+    pcb_residual = THEKERNEL->config->value(leveling_strategy_checksum, cart_grid_leveling_strategy_checksum, CHECKSUM("pcb_max_residual"))->as_number(0.150F);
     tolerance = THEKERNEL->config->value(leveling_strategy_checksum, cart_grid_leveling_strategy_checksum, tolerance_checksum)->as_number(0.03F);
     save = THEKERNEL->config->value(leveling_strategy_checksum, cart_grid_leveling_strategy_checksum, save_checksum)->as_bool(false);
     do_home = THEKERNEL->config->value(leveling_strategy_checksum, cart_grid_leveling_strategy_checksum, do_home_checksum)->as_bool(true);
@@ -274,7 +277,7 @@ void CartGridStrategy::save_grid(StreamOutput *stream)
     stream->printf("ERROR: File storage is not available on this machine\n");
     return;
 #else
-    if(isnan(grid[0])) {
+    if(isnan(grid[0]) || (pcb_map && !cartesian_grid_active)) {
         stream->printf("error:No grid to save\n");
         return;
     }
@@ -441,12 +444,57 @@ bool CartGridStrategy::load_grid(StreamOutput *stream)
 #endif
 }
 
+void CartGridStrategy::cancel_pcb()
+{
+    if(!pcb_map && !THEKERNEL->pcb_review.job) return;
+    THEKERNEL->pcb_review.start(0);
+    pcb_failed = true;
+    pcb_map = false;
+    setAdjustFunction(false);
+    reset_bed_level();
+}
+
+void CartGridStrategy::reject_pcb()
+{
+    cancel_pcb();
+    if(!THEKERNEL->is_halted()) {
+        THEKERNEL->set_halt_reason(PROBE_FAIL);
+        THEKERNEL->call_event(ON_HALT, nullptr);
+    }
+}
+
 bool CartGridStrategy::handleGcode(Gcode *gcode)
 {
+    if(THEKERNEL->pcb_review.approved &&
+       ((gcode->has_g && (gcode->g == 31 || gcode->g == 32)) ||
+        (gcode->has_m && (gcode->m == 370 || gcode->m == 561 || gcode->m == 495)))) {
+        gcode->stream->printf("ERROR: PCB map changed before playback\n");
+        reject_pcb();
+        return true;
+    }
     if(gcode->has_g) {
         if(gcode->g == 31 || gcode->g == 32) { // do a grid probe
             // first wait for an empty queue i.e. no moves left
             THEKERNEL->conveyor->wait_for_idle();
+
+            const bool pcb_mode = gcode->has_letter('Q');
+            if(pcb_mode) {
+                setAdjustFunction(false);
+                reset_bed_level();
+                pcb_map = true;
+                if(THEKERNEL->factory_set->MachineModel != CARVERA || !THEROBOT->is_homed_all_axes() ||
+                   THEKERNEL->get_laser_mode() || THEROBOT->get_tool_not_calibrated() ||
+                   !zprobe->pcb_ready() || do_manual_attach || flex_compensation_active ||
+                   THEKERNEL->is_halted() || THEKERNEL->is_aborted() ||
+                   gcode->get_int('Q') <= 0 || gcode->get_int('Q') > 999999 || gcode->has_letter('P') ||
+                   !(pcb_spread > 0 && pcb_residual > 0 && std::isfinite(pcb_spread) && std::isfinite(pcb_residual))) {
+                    gcode->stream->printf("ERROR: PCB scan needs homed C1, calibrated released T0 Z probe and valid settings\n");
+                    reject_pcb();
+                    return true;
+                }
+            } else {
+                pcb_map = false;
+            }
 
             // home if needed
             if (do_home && !only_by_two_corners && !(gcode->has_letter('R') && gcode->get_int('R') == 1)){
@@ -460,8 +508,15 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
 
             THEROBOT->disable_segmentation= true;
             if(!doProbe(gcode)) {
+                if(pcb_mode) {
+                    THEROBOT->disable_segmentation = false;
+                    gcode->stream->printf("ERROR: PCB scan rejected. Inspect probe and surface.\n");
+                    reject_pcb();
+                    return true;
+                }
                 gcode->stream->printf("Probe failed to complete, check the initial probe height and/or initial_height settings\n");
             } else {
+                pcb_failed = false;
                 gcode->stream->printf("Probe completed.\n");
             }
             THEROBOT->disable_segmentation= false;
@@ -530,7 +585,26 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
         }
 
     } else if(gcode->has_m) {
+        if(gcode->m == 376) {
+            int id = gcode->get_int('Q');
+            if(gcode->subcode == 0 && id > 0 && id <= 999999 &&
+               THEKERNEL->factory_set->MachineModel == CARVERA && !THEKERNEL->pcb_review.job) {
+                gcode->stream->printf("PCB READY %d\r\n", id);
+            } else if(gcode->subcode == 1 && pcb_map && THEKERNEL->pcb_review.accept(id)) {
+                setAdjustFunction(true);
+                gcode->stream->printf("PCB APPROVED %d\r\n", id);
+            } else {
+                gcode->stream->printf("ERROR: PCB review unavailable or ID mismatch\r\n");
+            }
+            return true;
+        }
+        if(gcode->m == 495 && gcode->has_letter('Q')) {
+            setAdjustFunction(false);
+            reset_bed_level();
+            return true;
+        }
         if(gcode->m == 370 || gcode->m == 561) { // M370, M561: Clear bed
+            pcb_map = pcb_failed = false;
             // disable cartesian grid compensation only
             cartesian_grid_active = false;
             updateCompensationTransform();
@@ -560,6 +634,11 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
             if(gcode->subcode == 1) {
                 print_bed_level(gcode->stream);
             } else {
+                if(pcb_failed || THEKERNEL->pcb_review.job) {
+                    gcode->stream->printf("ERROR: Saved grid blocked after PCB failure or during review\n");
+                    return true;
+                }
+                pcb_map = false;
                 if (load_grid(gcode->stream)) {
                     cartesian_grid_active = true;
                     updateCompensationTransform();
@@ -665,6 +744,7 @@ void CartGridStrategy::updateCompensationTransform()
 
 bool CartGridStrategy::findBed(float x, float y, float z)
 {
+    const bool strict = pcb_map && !cartesian_grid_active;
     if(!isnan(initial_height)) {
         zprobe->coordinated_move(NAN, NAN, initial_height, zprobe->getFastFeedrate()); // move Z only to initial_height
     }
@@ -672,7 +752,10 @@ bool CartGridStrategy::findBed(float x, float y, float z)
 
     // find bed at 0,0 run at fast feed rate
     float mm;
-    if(!zprobe->run_probe_return(mm, zprobe->getFastFeedrate())) return false;
+    if(strict && (!pcb_map || THEKERNEL->is_halted() || THEKERNEL->is_aborted())) return false;
+    if(!zprobe->run_probe_return(mm, zprobe->getFastFeedrate(), -1, false, strict)) return false;
+
+    if(strict && (!pcb_map || zprobe->getProbeStatus() || THEKERNEL->is_halted() || THEKERNEL->is_aborted())) return false;
 
     // leave head probe_height above bed
     float dz = z - mm;
@@ -740,6 +823,77 @@ bool CartGridStrategy::scan_bed(Gcode *gc)
     return true;
 }
 
+bool CartGridStrategy::probe_pcb(StreamOutput *stream, float height, int id)
+{
+    const int nx = current_grid_x_size, ny = current_grid_y_size;
+    const float dx = x_size/(nx-1), dy = y_size/(ny-1);
+    auto cancelled = [this]() {
+        return !pcb_map || THEKERNEL->is_halted() || THEKERNEL->is_aborted();
+    };
+    if(cancelled() || !findBed(x_start, y_start, height) || cancelled() || zprobe->getProbeStatus()) {
+        stream->printf("PCB X%.3f Y%.3f fast find or release failed\n", x_start, y_start);
+        return false;
+    }
+
+    int retries = 0;
+    auto measure = [&](int index, const char *stage, float& value) {
+        float x = x_start + dx*(index%nx), y = y_start + dy*(index/nx);
+        if(cancelled() || zprobe->getProbeStatus()) {
+            stream->printf("PCB %s X%.3f Y%.3f %s\n", stage, x, y, cancelled() ? "cancelled" : "probe not released");
+            return false;
+        }
+        zprobe->coordinated_move(x - X_PROBE_OFFSET_FROM_EXTRUDER, y - Y_PROBE_OFFSET_FROM_EXTRUDER,
+                                 NAN, zprobe->getFastFeedrate()*4);
+        return pcb::measure(pcb_spread, value, [&](float& z) -> const char * {
+            if(cancelled()) return "cancelled";
+            if(zprobe->getProbeStatus()) return "probe not released";
+            float travel;
+            // Bound the slow search relative to the surface found by the fast pass.
+            if(!zprobe->run_probe_return(travel, zprobe->getSlowFeedrate(),
+                                         fminf(height + 1.0F, zprobe->getMaxZ()), false, true)) {
+                return cancelled() ? "cancelled" : "missed trigger";
+            }
+            z = height - travel;
+            if(cancelled()) return "cancelled";
+            return zprobe->getProbeStatus() ? "probe not released" : nullptr;
+        }, [&](const pcb::Samples& set, int retry, const char *reason) {
+            retries += retry;
+            stream->printf("PCB %s X%.3f Y%.3f raw %.4f %.4f %.4f median %.4f spread %.4f retry %d %s\n",
+                           stage, x, y, set.raw[0], set.raw[1], set.raw[2], set.median, set.spread, retry, reason);
+        });
+    };
+
+    pcb::Surface surface{grid, nx, ny, dx, dy};
+    const char *error = surface.scan(pcb_spread, pcb_residual, measure, [&](int i, float fit) {
+        stream->printf("PCB suspect X%.3f Y%.3f offset %.4f fit %.4f\n",
+                       x_start + dx*(i%nx), y_start + dy*(i/nx), grid[i], fit);
+    });
+    if(error || cancelled()) {
+        stream->printf("PCB rejected: %s\n", error ? error : "cancelled");
+        return false;
+    }
+
+    float low = grid[0], high = grid[0];
+    for(int i = 0; i < nx*ny; ++i) {
+        low = fminf(low, grid[i]);
+        high = fmaxf(high, grid[i]);
+    }
+    print_bed_level(stream);
+    if(cancelled()) return false;
+    THEROBOT->set_max_delta(high - low);
+    if(THEKERNEL->pcb_review.job) {
+        if(!THEKERNEL->pcb_review.request(id)) return false;
+        for(int i = 0; i < nx*ny; ++i) {
+            stream->printf("PCB POINT %d %d %.4f\r\n", id, i, grid[i]);
+        }
+        stream->printf("PCB REVIEW %d %d %d %.4f %.4f %d %d\r\n", id, nx, ny,
+                       surface.reference, surface.end, retries, surface.rechecks);
+    } else {
+        setAdjustFunction(true);
+    }
+    return true;
+}
+
 bool CartGridStrategy::doProbe(Gcode *gc)
 {
     bool use_wcs= false;
@@ -791,6 +945,22 @@ bool CartGridStrategy::doProbe(Gcode *gc)
     cartesian_grid_active = false;
     updateCompensationTransform();
     reset_bed_level();
+
+    if(gc->has_letter('Q')) {
+        float nx = gc->has_letter('I') ? gc->get_value('I') : configured_grid_x_size;
+        float ny = gc->has_letter('J') ? gc->get_value('J') : configured_grid_y_size;
+        float h = gc->has_letter('H') ? gc->get_value('H') : zprobe->getProbeHeight();
+        if(!(nx >= 3 && nx <= configured_grid_x_size && nx == floorf(nx) &&
+             ny >= 3 && ny <= configured_grid_y_size && ny == floorf(ny) && h > 0 &&
+             std::isfinite(h) && std::isfinite(x_start) && std::isfinite(y_start) &&
+             std::isfinite(x_size) && std::isfinite(y_size))) {
+            gc->stream->printf("Invalid PCB area, clearance or grid dimensions (minimum 3x3)\n");
+            return false;
+        }
+        current_grid_x_size = nx;
+        current_grid_y_size = ny;
+        return probe_pcb(gc->stream, h, gc->get_int('Q'));
+    }
 
     if(gc->has_letter('I')) current_grid_x_size = gc->get_value('I'); // override default grid x size
     if(gc->has_letter('J')) current_grid_y_size = gc->get_value('J'); // override default grid y size

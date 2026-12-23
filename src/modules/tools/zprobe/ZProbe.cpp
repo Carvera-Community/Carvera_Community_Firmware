@@ -96,6 +96,8 @@ void ZProbe::on_module_loaded()
     register_for_event(ON_SET_PUBLIC_DATA);
     register_for_event(ON_MAIN_LOOP);
     register_for_event(ON_IDLE);
+    register_for_event(ON_ABORT);
+    register_for_event(ON_HALT);
 
     this->probing_cycle = NONE;
 
@@ -159,6 +161,7 @@ void ZProbe::config_load()
             if(found) {
                 if(ls->handleConfig()) {
                     this->strategies.push_back(ls);
+                    if(cs == cart_grid_leveling_strategy_checksum) cart_grid = static_cast<CartGridStrategy *>(ls);
                 }else{
                     delete ls;
                 }
@@ -474,7 +477,10 @@ bool ZProbe::run_probe(float& mm, float feedrate, float max_dist, bool reverse)
 
     // wait until finished
     THECONVEYOR->wait_for_idle();
-    if(THEKERNEL->is_halted()) return false;
+    if(THEKERNEL->is_halted() || THEKERNEL->is_aborted()) {
+        probing = false;
+        return false;
+    }
 
     // now see how far we moved, get delta in z we moved
     // NOTE this works for deltas as well as all three actuators move the same amount in Z
@@ -494,11 +500,12 @@ bool ZProbe::run_probe(float& mm, float feedrate, float max_dist, bool reverse)
 }
 
 // do probe then return to start position
-bool ZProbe::run_probe_return(float& mm, float feedrate, float max_dist, bool reverse)
+bool ZProbe::run_probe_return(float& mm, float feedrate, float max_dist, bool reverse, bool stop_on_failure)
 {
     float save_z_pos= THEROBOT->get_axis_position(Z_AXIS);
 
     bool ok= run_probe(mm, feedrate, max_dist, reverse);
+    if(stop_on_failure && !ok) return false;
 
     // move probe back to where it was
     float fr;
@@ -522,6 +529,16 @@ bool ZProbe::doProbeAt(float &mm, float x, float y)
     return run_probe_return(mm, slow_feedrate);
 }
 
+void ZProbe::on_abort(void *)
+{
+    if(cart_grid) cart_grid->cancel_pcb();
+}
+
+void ZProbe::on_halt(void *argument)
+{
+    if(argument == nullptr) on_abort(nullptr);
+}
+
 void ZProbe::on_gcode_received(void *argument)
 {
     Gcode *gcode = static_cast<Gcode *>(argument);
@@ -529,6 +546,17 @@ void ZProbe::on_gcode_received(void *argument)
     if( gcode->has_g && gcode->g >= 29 && gcode->g <= 33) {
 
         invert_probe = false;
+        // Route PCB scans through the same cleanup even on a pre-triggered pin.
+        if((gcode->g == 31 || gcode->g == 32) && gcode->has_letter('Q')) {
+            if(cart_grid) {
+                cart_grid->handleGcode(gcode);
+            } else {
+                gcode->stream->printf("ERROR: PCB probing requires a rectangular grid\n");
+                THEKERNEL->set_halt_reason(PROBE_FAIL);
+                THEKERNEL->call_event(ON_HALT, nullptr);
+            }
+            return;
+        }
         // make sure the probe is defined and not already triggered before moving motors
         if(!this->pin.connected()) {
             gcode->stream->printf("ZProbe pin not configured.\n");

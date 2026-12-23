@@ -1,0 +1,155 @@
+#include "modules/tools/zprobe/PcbProbe.h"
+#include "libs/PcbReview.h"
+
+#include <cassert>
+#include <initializer_list>
+#include <cstring>
+#include <cstdio>
+
+static void samples()
+{
+    const float touches[] = {0.175F, -0.705F, 0.180F, 0.195F, 0.175F, 0.180F};
+    int n = 0, reports = 0;
+    float median = NAN;
+    auto read = [&](float& z) -> const char * { z = touches[n++]; return nullptr; };
+    auto report = [&](const pcb::Samples& s, int retry, const char *) {
+        assert(retry == reports++);
+        if(!retry) assert(s.spread > 0.8F && s.median == 0.175F);
+    };
+    assert(pcb::measure(0.020F, median, read, report));
+    assert(median == 0.180F && reports == 2 && n == 6);
+    n = reports = 0;
+    median = NAN;
+    assert(!pcb::measure(0.010F, median, read, report));
+    assert(std::isnan(median) && n == 6);
+
+    for(const char *failure : {"cancelled", "missed trigger", "probe not released"}) {
+        n = 0;
+        assert(!pcb::measure(0.020F, median, [&](float& z) {
+            z = 0;
+            return ++n == 2 ? failure : nullptr;
+        }, [&](const pcb::Samples&, int retry, const char *reason) {
+            assert(retry == 0 && reason == failure);
+        }));
+        assert(n == 2);
+    }
+}
+
+// M375.1 prints the back row first. Firmware stores the front row first.
+static const float copper[] = {
+     0.000F, 0.055F, 0.085F, 0.085F,-0.055F,
+     0.075F, 0.130F, 0.145F, 0.110F,-0.010F,
+     0.105F, 0.165F, 0.160F, 0.130F, 0.065F,
+     0.100F, 0.145F, 0.125F, 0.110F, 0.130F,
+     0.100F, 0.110F, 0.040F, 0.050F, 0.155F
+};
+
+static void maps()
+{
+    float grid[54];
+    auto unexpected = [](int, float) { assert(false); };
+    pcb::Surface fixture{grid, 5, 5, 19.8035F, 12.3035F};
+    assert(!fixture.scan(0.020F, 0.150F, [](int i, const char *, float& z) {
+        z = copper[i];
+        return true;
+    }, unexpected));
+    for(int i = 0; i < 25; ++i) assert(grid[i] == copper[i]);
+
+    for(int model = 0; model < 3; ++model) {
+        pcb::Surface surface{grid, 9, 6, 79.214F/8, 49.214F/5};
+        int count = 0;
+        assert(!surface.scan(0.020F, 0.150F, [&](int i, const char *, float& z) {
+            float x = (i%9)*surface.dx, y = (i/9)*surface.dy;
+            z = model ? 0.003F*x - 0.002F*y : 0;
+            if(model == 2) z += 0.00005F*(x*x+y*y);
+            ++count;
+            return true;
+        }, unexpected));
+        assert(count == 56);
+    }
+
+    // A stable hole at the origin biases every other offset equally.
+    for(int spike = 0; spike < 54; ++spike) {
+        for(bool persistent : {false, true}) {
+            pcb::Surface surface{grid, 9, 6, 9.9F, 9.84F};
+            int flags = 0;
+            auto result = surface.scan(0.020F, 0.150F, [&](int i, const char *stage, float& z) {
+                z = 0.0175F*(i%9) + 0.021875F*(i/9);
+                if(i == spike && (persistent || strcmp(stage,"recheck") != 0)) z -= 0.8975F;
+                return true;
+            }, [&](int i, float) { assert(i == spike); ++flags; });
+            assert(flags == 1 && surface.rechecks == 1);
+            assert(bool(result) == (persistent || spike == 0));
+            if(spike == 42 && persistent) {
+                assert(fabsf(grid[41]-0.175F) < 0.00001F);
+                assert(fabsf(grid[42]+0.705F) < 0.00001F);
+                assert(fabsf(grid[43]-0.210F) < 0.00001F);
+            }
+        }
+    }
+    for(const char *bad : {"reference", "end", "cancel"}) {
+        int count = 0;
+        assert(fixture.scan(0.020F, 0.150F, [&](int, const char *stage, float& z) {
+            z = strcmp(stage, bad) == 0 ? 0.050F : 0;
+            ++count;
+            return strcmp(bad, "cancel") || count != 7;
+        }, unexpected));
+        assert(count == (!strcmp(bad,"reference") ? 2 : !strcmp(bad,"end") ? 27 : 7));
+    }
+}
+
+// Four adjacent columns visible in the truncated back of the bottom map.
+// Do not fit over the missing cell or connect these to the distant left edge.
+static void partial_bottom()
+{
+    float offsets[] = {
+        0.190F,  0.200F, -0.005F, 0.230F,
+        0.175F, -0.705F,  0.210F, 0.235F,
+        0.160F, -0.205F,  0.205F, 0.235F,
+           NAN,  0.160F, -0.475F, 0.225F
+    };
+    pcb::Surface patch{offsets, 4, 4, 5.51536F, 3.36293F};
+    assert(offsets[5] - patch.predict(5) < -0.77F);
+    assert(offsets[14] - patch.predict(14) < -0.69F);
+    assert(std::isnan(patch.predict(9)));
+    assert(fabsf(offsets[9] - (offsets[8]+offsets[10])/2 + 0.3875F) < 0.00001F);
+    assert(!patch.validate(0.15F, [](int, float, float&, int) { assert(false); return false; }));
+}
+
+static void playback()
+{
+    assert(PcbReview::setup_command("G90 G53 G0 Z-20"));
+    assert(PcbReview::setup_command("M495 X0Y0C80D49"));
+    assert(PcbReview::setup_command("M495 X0Y0O0F0A79.214B49.214I9J6H5Q31"));
+    for(const char *cmd : {"M3 S12000", "M6T2", "G1 Z-0.1", "G90 G53 G0 Z-20 G1 X1",
+                           "M495 X0Y0A79B49I9J6H5", "M495 X0Y0C80D49M3"}) {
+        assert(!PcbReview::setup_command(cmd));
+    }
+    PcbReview review;
+    assert(review.next(nullptr) == PcbReview::run);
+    review.start(31);
+    assert(review.next(nullptr) == PcbReview::reject);
+    assert(review.next("M6T2") == PcbReview::reject);
+    assert(review.next("G1 Z-0.1") == PcbReview::reject);
+    assert(review.next("M495 X0Y0O0F0A79.214B49.214I9J6H5Q31") == PcbReview::run);
+    assert(!review.accept(31) && !review.request(32));
+    assert(review.request(31));
+    assert(review.next("M6T2") == PcbReview::hold);
+    assert(review.next("G1 Z-0.1") == PcbReview::hold);
+    assert(!review.accept(32) && review.next(nullptr) == PcbReview::hold);
+    assert(review.accept(31) && review.next(nullptr) == PcbReview::run);
+    assert(!review.accept(31));
+    review.start(32);
+    assert(review.next(nullptr) == PcbReview::reject && review.request(32));
+    review.start(0);
+    assert(!review.accept(32));
+}
+
+int main()
+{
+    samples();
+    maps();
+    partial_bottom();
+    playback();
+    puts("PCB probe tests passed");
+}

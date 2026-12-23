@@ -1715,7 +1715,7 @@ void ATCHandler::fill_xyzprobe_scripts(float tool_dia, float probe_height) {
 
 
 void ATCHandler::fill_autolevel_scripts(float x_pos, float y_pos,
-		float x_size, float y_size, int x_grids, int y_grids, float height)
+		float x_size, float y_size, int x_grids, int y_grids, float height, int pcb_job)
 {
 	char buff[100];
 	if (!THEROBOT->is_homed_all_axes()) {
@@ -1732,7 +1732,11 @@ void ATCHandler::fill_autolevel_scripts(float x_pos, float y_pos,
 	this->script_queue.push(buff);
 
 	// do auto leveling
-	snprintf(buff, sizeof(buff), "G32R1X0Y0A%.3fB%.3fI%dJ%dH%.3f", x_size, y_size, x_grids, y_grids, height);
+	if (pcb_job) {
+		snprintf(buff, sizeof(buff), "G32Q%dR1X0Y0A%.3fB%.3fI%dJ%dH%.3f", pcb_job, x_size, y_size, x_grids, y_grids, height);
+	} else {
+		snprintf(buff, sizeof(buff), "G32R1X0Y0A%.3fB%.3fI%dJ%dH%.3f", x_size, y_size, x_grids, y_grids, height);
+	}
 	this->script_queue.push(buff);
 	// wait for all moves to complete
 	this->script_queue.push("M400");
@@ -2996,6 +3000,20 @@ void ATCHandler::on_gcode_received(void *argument)
 
 			}
 		} else if (gcode->m == 495) {
+            const int pcb_job = gcode->get_int('Q');
+            if (gcode->has_letter('Q') && (pcb_job <= 0 || pcb_job != THEKERNEL->pcb_review.job ||
+                    gcode->subcode || !THEROBOT->is_homed_all_axes() || THEKERNEL->get_laser_mode() ||
+                    !gcode->has_letter('X') || !gcode->has_letter('Y') || !gcode->has_letter('A') ||
+                    !gcode->has_letter('B') || !gcode->has_letter('I') || !gcode->has_letter('J') ||
+                    !gcode->has_letter('H') || gcode->has_letter('P') ||
+                    !(gcode->get_value('A') > 0 && gcode->get_value('B') > 0 && gcode->get_value('H') > 0 &&
+                      gcode->get_value('I') >= 3 && gcode->get_value('I') <= 255 &&
+                      gcode->get_value('J') >= 3 && gcode->get_value('J') <= 255))) {
+                gcode->stream->printf("ERROR: Invalid PCB automation request\r\n");
+                THEKERNEL->set_halt_reason(PROBE_FAIL);
+                THEKERNEL->call_event(ON_HALT, nullptr);
+                return;
+            }
 			if (!THEROBOT->is_homed_all_axes()) {
 				this->atc_status = NONE;
         		this->clear_script_queue();
@@ -3130,7 +3148,7 @@ void ATCHandler::on_gcode_received(void *argument)
 			            }
 			            if (leveling) {
 			            	gcode->stream->printf("Auto leveling, grid: %d * %d height: %1.2f\r\n", x_level_grids, y_level_grids, z_level_height);
-		            		this->fill_autolevel_scripts(x_path_pos, y_path_pos, x_level_size, y_level_size, x_level_grids, y_level_grids, z_level_height);
+						this->fill_autolevel_scripts(x_path_pos, y_path_pos, x_level_size, y_level_size, x_level_grids, y_level_grids, z_level_height, pcb_job);
 			            }
 			            if (gcode->has_letter('P')) {
 			            	gcode->stream->printf("goto x and y clearance first\r\n");

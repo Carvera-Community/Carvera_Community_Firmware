@@ -118,7 +118,7 @@ private:
     //
     void set_tlo_by_offset(float z_axis_offset);
 
-    void fill_autolevel_scripts(float x_pos, float y_pos, float x_size, float y_size, int x_grids, int y_grids, float height);
+    void fill_autolevel_scripts(float x_pos, float y_pos, float x_size, float y_size, int x_grids, int y_grids, float height, int pcb_job);
     void fill_goto_origin_scripts(float x_pos, float y_pos);
 
     void fill_calibrate_probe_anchor_scripts(bool invert_probe);

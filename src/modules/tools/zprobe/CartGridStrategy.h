@@ -18,10 +18,17 @@ public:
     ~CartGridStrategy();
     bool handleGcode(Gcode* gcode);
     bool handleConfig();
+    void cancel_pcb();
 
 private:
 
     bool doProbe(Gcode *gc);
+    bool probe_pcb(StreamOutput *stream, float height, int id);
+    bool pcb_map = false;
+    bool pcb_failed = false;
+    void reject_pcb();
+    float pcb_spread;
+    float pcb_residual;
     bool scan_bed(Gcode *gc);
     bool findBed(float x, float y, float z);
     void setAdjustFunction(bool on);

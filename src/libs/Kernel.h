@@ -13,6 +13,7 @@
 #define THEROBOT THEKERNEL->robot
 
 #include "FactorySettings.h"
+#include "PcbReview.h"
 #include "Module.h"
 #include "I2C.h" // mbed.h lib
 #include <array>
@@ -112,6 +113,7 @@ typedef struct {
 class Kernel {
     public:
         Kernel();
+        PcbReview pcb_review;
 
         ~Kernel() {
             delete this->i2c;
