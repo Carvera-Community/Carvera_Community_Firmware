@@ -1143,7 +1143,11 @@ void ZProbe::on_get_public_data(void* argument)
     PublicDataRequest* pdr = static_cast<PublicDataRequest*>(argument);
 
     if(!pdr->starts_with(zprobe_checksum)) return;
-    if (pdr->second_element_is(get_zprobe_pin_states_checksum)) {
+    if (pdr->second_element_is(get_pcb_resume_checksum)) {
+        bool *ready = static_cast<bool *>(pdr->get_data_ptr());
+        *ready = cart_grid && pin.connected() && !pin.get() && cart_grid->can_resume_pcb();
+        pdr->set_taken();
+    } else if (pdr->second_element_is(get_zprobe_pin_states_checksum)) {
         char *data = static_cast<char *>(pdr->get_data_ptr());
         // cover endstop
         data[0] = (char)this->pin.get();

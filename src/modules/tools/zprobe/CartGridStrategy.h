@@ -21,6 +21,7 @@ public:
     bool handleConfig();
     void cancel_pcb();
     void retry_pcb();
+    bool can_resume_pcb() const;
 
 private:
 
@@ -33,6 +34,7 @@ private:
     float scan_height, scan_clearance_z;
     int pcb_retries;
     int missed_index = -1;
+    bool pcb_ready() const;
     bool at_pcb_clearance() const;
     bool hold_miss(StreamOutput *stream, int id);
     bool run_grid(StreamOutput *stream, int id, bool resume);

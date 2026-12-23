@@ -15,6 +15,31 @@ struct PcbReview {
     bool adaptive = false;
     bool missed = false;
     float hold_z = NAN;
+    uint32_t hold_steps[3] = {};
+
+    // C1 Cartesian probing runs without compensation. StepperMotor rounds
+    // the requested position to the nearest step on each axis.
+    template<class Robot>
+    static bool on_step(Robot *robot, int axis) {
+        const auto *motor = robot->actuators[axis];
+        const float scale = motor->get_steps_per_mm();
+        const float steps = robot->get_axis_position(axis) * scale;
+        return scale > 0 && std::isfinite(scale) && std::isfinite(steps)
+            && roundf(steps) == int32_t(motor->get_current_step());
+    }
+
+    template<class Robot>
+    void save_pose(Robot *robot) {
+        hold_z = robot->get_axis_position(2);
+        for(int a = 0; a < 3; ++a) hold_steps[a] = robot->actuators[a]->get_current_step();
+    }
+    template<class Robot>
+    bool same_pose(Robot *robot) const {
+        for(int a = 0; a < 3; ++a) {
+            if(!on_step(robot, a) || hold_steps[a] != robot->actuators[a]->get_current_step()) return false;
+        }
+        return fabsf(robot->get_axis_position(2) - hold_z) < 0.002F;
+    }
     int charge_seconds = 0;
     uint32_t charge_start = 0, last_voltage = 0;
     bool monitoring = false, charged = false;

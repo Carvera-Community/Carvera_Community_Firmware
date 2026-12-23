@@ -237,47 +237,37 @@ static void playback()
 
 static void interrupted_scan()
 {
-    using pcb::Touch;
     assert(pcb::completed_descent(-100, -106, 6, 6));
     assert(!pcb::completed_descent(-100, -106, NAN, 6));
     assert(!pcb::completed_descent(-100, -106, 5.9F, 6));
     assert(!pcb::completed_descent(-100, -94, -6, 6));
-    int attempts = 0;
-    assert(pcb::retry_miss([&]() { ++attempts; return Touch::missed; },
-                           []() { return false; }) == Touch::unsafe && attempts == 1);
-    attempts = 0;
-    assert(pcb::retry_miss([&]() { return ++attempts == 1 ? Touch::missed : Touch::valid; },
-                           []() { return true; }) == Touch::valid && attempts == 2);
-    attempts = 0;
-    assert(pcb::retry_miss([&]() { ++attempts; return Touch::unsafe; },
-                           []() { assert(false); return true; }) == Touch::unsafe && attempts == 1);
-
     // Reproduce the stopped 5x5 job, including misses on reversed rows.
     for(int stop : {9, 20, 24}) {
         float grid[25];
         pcb::Surface surface{grid, 5, 5, 19.8035F, 12.3035F};
-        int visits[25] = {}, waits = 0;
+        int visits[25] = {};
         bool repaired = false;
         auto measure = [&](int i, const char *stage, float& z) {
             z = 0.015F;
             if(strcmp(stage, "grid")) return true;
             ++visits[i];
             if(i != stop || repaired) return true;
-            return pcb::retry_miss([&]() {
-                int n = 0;
-                bool ok = pcb::measure(0.02F, z, [&](float& raw) -> const char* {
-                    if(++n == 3) return "missed trigger";
-                    raw = 0.110F;
-                    return nullptr;
-                }, [](const pcb::Samples& set, int retry, const char*) {
-                    assert(!retry && set.raw[0] == set.raw[1] && std::isnan(set.raw[2]));
-                });
-                return ok ? Touch::valid : Touch::missed;
-            }, [&]() { ++waits; return true; }) == Touch::valid;
+            int n = 0;
+            return pcb::measure(0.02F, z, [&](float& raw) -> const char* {
+                if(++n == 3) return "missed trigger";
+                raw = 0.110F;
+                return nullptr;
+            }, [](const pcb::Samples& set, int retry, const char*) {
+                assert(!retry && set.raw[0] == set.raw[1] && std::isnan(set.raw[2]));
+            });
         };
         auto flag = [](int, float) { assert(false); };
         assert(surface.scan(0.020F, 0.150F, measure, flag));
-        assert(waits == 1 && surface.point_index() == stop && std::isnan(grid[stop]));
+        assert(surface.point_index() == stop && std::isnan(grid[stop]));
+        assert(surface.can_resume(stop, 0.020F) && !surface.can_resume(stop-1, 0.020F));
+        grid[0] = NAN;
+        assert(!surface.can_resume(stop, 0.020F));
+        grid[0] = 0;
         if(stop == 20) assert(surface.cursor == 20 && visits[21] == 0);
         assert(!surface.verify_reference(0.020F, [](int, const char*, float& z) { z = 0.1F; return true; }));
         repaired = true;

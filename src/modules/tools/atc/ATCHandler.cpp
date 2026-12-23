@@ -2331,11 +2331,9 @@ void ATCHandler::on_gcode_received(void *argument)
                 gcode->stream->printf("PCB WAIT %d %d %u\r\n", review.job, review.index, review.revision);
                 return;
             }
-            char pins[2] = {};
-            const bool released = PublicData::get_value(zprobe_checksum, get_zprobe_pin_states_checksum, pins)
-                               && !pins[0];
-            if(!released || (park && (!(fabsf(THEROBOT->get_axis_position(Z_AXIS) - review.hold_z) < 0.002F) ||
-                                      THEROBOT->get_tool_not_calibrated())) ||
+            bool ready = false;
+            if(!PublicData::get_value(zprobe_checksum, get_pcb_resume_checksum, &ready) || !ready ||
+               !THECONVEYOR->is_idle() || !review.same_pose(THEROBOT) || (park && THEROBOT->get_tool_not_calibrated()) ||
                atc_status != NONE || THEKERNEL->is_aborted() || THEKERNEL->is_halted() ||
                THEKERNEL->get_laser_mode() || !THEROBOT->is_homed_all_axes() ||
                THEKERNEL->factory_set->MachineModel != CARVERA || !(THEKERNEL->factory_set->FuncSetting & (1<<2)) ||
@@ -3439,8 +3437,21 @@ void ATCHandler::on_main_loop(void *argument)
         }
 
 		if (this->atc_status != AUTOMATION) {
+            const auto phase = THEKERNEL->pcb_review.recovery;
 	        // return to z clearance position
 	        rapid_move(true, NAN, NAN, this->clearance_z, NAN, NAN);
+            if(phase == PcbReview::parking || phase == PcbReview::picking) {
+                if(THEKERNEL->is_halted() || THEKERNEL->is_aborted() || THEKERNEL->pcb_review.recovery != phase) return;
+                bool ready = false;
+                if(!PublicData::get_value(zprobe_checksum, get_pcb_resume_checksum, &ready) || !ready ||
+                   !THEROBOT->is_homed_all_axes() || !PcbReview::on_step(THEROBOT, Z_AXIS) ||
+                   !(fabsf(THEROBOT->get_axis_position(Z_AXIS) - clearance_z) < 0.002F)) {
+                    THEKERNEL->streams->printf("ERROR: PCB tool change clearance or release failed\r\n");
+                    THEKERNEL->set_halt_reason(PROBE_FAIL);
+                    THEKERNEL->call_event(ON_HALT, nullptr);
+                    return;
+                }
+            }
 			THEKERNEL->streams->printf("Return to XY position: X%.3f Y%.3f\n", last_pos[0], last_pos[1]);
 	        // return to saved x and y position
 	        rapid_move(true, last_pos[0], last_pos[1], NAN, NAN, NAN);
@@ -3463,11 +3474,13 @@ void ATCHandler::on_main_loop(void *argument)
         auto& review = THEKERNEL->pcb_review;
         if(review.recovery == PcbReview::parking || review.recovery == PcbReview::picking) {
             const bool parked = review.recovery == PcbReview::parking;
-            if(active_tool != (parked ? -1 : 0) || (!parked && THEROBOT->get_tool_not_calibrated())) {
+            if(active_tool != (parked ? -1 : 0) || (!parked && THEROBOT->get_tool_not_calibrated()) ||
+               !PcbReview::on_step(THEROBOT, Z_AXIS) || !(fabsf(THEROBOT->get_axis_position(Z_AXIS) - clearance_z) < 0.002F)) {
                 THEKERNEL->set_halt_reason(PROBE_FAIL);
                 THEKERNEL->call_event(ON_HALT, nullptr);
                 return;
             }
+            review.save_pose(THEROBOT);
             review.recovery = parked ? PcbReview::docked : PcbReview::checking;
             review.request_charge = parked;
             if(parked) {

@@ -51,19 +51,7 @@ inline bool completed_descent(float start, float bottom, float travel, float lim
 {
     return std::isfinite(start) && std::isfinite(bottom) && std::isfinite(travel)
         && limit > 0 && bottom < start && travel > 0
-        && fabsf(start - bottom - limit) < 0.01F && fabsf(travel - limit) < 0.01F;
-}
-
-enum class Touch { valid, missed, unsafe };
-
-// A missed touch is retryable only after the caller has verified release
-// at clearance. Never mix samples across the two attempts.
-template<class Attempt, class Wait>
-Touch retry_miss(Attempt attempt, Wait wait) {
-    Touch result = attempt();
-    if(result != Touch::missed) return result;
-    if(!wait()) return Touch::unsafe;
-    return attempt();
+        && bottom == start - limit && fabsf(travel - limit) < 0.01F;
 }
 
 struct Surface {
@@ -74,6 +62,16 @@ struct Surface {
     int rechecks = 0;
     int unresolved = -1;
     int cursor = 0; // Next serpentine position. Grid storage remains row-major.
+
+    bool valid_reference(float spread) const {
+        return grid && cursor > 0 && cursor <= nx*ny && std::isfinite(reference)
+            && std::isfinite(grid[0]) && fabsf(grid[0]) <= spread + 0.000001F;
+    }
+
+    bool can_resume(int i, float spread) const {
+        return valid_reference(spread) && i > 0 && i < nx*ny
+            && (cursor == nx*ny || (point_index() == i && std::isnan(grid[i])));
+    }
 
     int point_index() const {
         int row = cursor / nx, column = cursor % nx;

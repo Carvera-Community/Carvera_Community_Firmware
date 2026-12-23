@@ -23,7 +23,7 @@ A smooth but wrong surface can still pass. Review the map and the workholding. A
 
 ## Missed touches on a C1 with R2
 
-For a non-reference grid miss, the machine can retrace a completed downward stroke vertically to the saved clearance. It checks the commanded position, Z motor steps and probe release, waits one second and retries once with a fresh set. These checks cannot detect physical slippage. The operator must supervise probing. A second clean miss holds playback at clearance and sends PCB MISS with the job, index, revision, machine XY and traversal count. Estimation is disabled. Retry checks the original reference and resumes in serpentine order at the missed point. The remaining points and the final reference must pass before review.
+For a non-reference grid miss, the machine can retrace a completed downward stroke vertically to the saved clearance. It checks the commanded position, all three step counters, probe release and the stored reference. A failed check halts the job. These checks cannot detect physical slippage. The operator must supervise probing. The first verified miss holds playback at clearance and sends PCB MISS with the job, index, revision, machine XY and traversal count. Estimation is disabled. Retry checks the original reference and resumes in serpentine order at the missed point. The remaining points and the final reference must pass before review.
 
 **Charge 1 min + resume** and **Charge 5 min + resume** authorize automatic pickup and motion. Keep the path clear and stay with the machine. The dock timer starts on the first valid probe voltage report after docking. Pickup needs a fresh report of at least 3.70 V after the interval. The firmware checks voltage freshness again before the tool change. A timer alone cannot establish charge or trigger reliability. If the automatic window expires, wait for a valid reading and confirm pickup. Abort to cancel. Never use an estimate for a missed trigger.
 
@@ -32,7 +32,7 @@ For a non-reference grid miss, the machine can retrace a completed downward stro
 The matching Controller holds the job before milling if a non-reference point still has a wide spread after both sets, a spatial recheck still disagrees, or the scan has exhausted its three automatic spatial rechecks. The probe must have released and the original reference must still pass. The grid stays in RAM with compensation disabled.
 
 * **Use estimate** applies the displayed offset only at the flagged XY. The first slow reference is zero. The estimate uses the median of the adjacent offsets, excluding the suspect point and gaps. Within the same-point tolerance of zero it uses the first reference height directly. Fewer than three available neighbors or an unchanged estimate disables the button. No Z entry is needed. Inspect for holes, real board features and movement before accepting an estimate.
-* **Retry now** checks the original reference, remeasures the flagged point and other gaps, refits the surface and checks the reference again. It can recheck up to three additional outliers. Persistent problems return to the operator.
+* **Retry Point** checks the original reference, remeasures the flagged point and other gaps, refits the surface and checks the reference again. It can recheck up to three additional outliers. Persistent problems return to the operator.
 * **Park to charge** returns T0 through the C1 tool changer. Keep the machine powered, the work clamped and the travel path clear. The next valid voltage report below the configured cutoff requests charging. The usual upper cutoff remains active. Check the probe's yellow indicator as described in [Makera's probe instructions](https://wiki.makera.com/en/carvera/manual/tool-kit). The displayed voltage is the last report and may be stale. **Pick up probe and retry** retrieves T0, recalibrates its length and runs the selective retry. Manual parking never starts a retry automatically.
 * **Abort job** discards the held grid. An unsafe miss, stuck probe, failed tool change or invalid reference requires a fresh scan. Unlocking after a halt cannot recover a discarded grid.
 
@@ -51,8 +51,11 @@ Run the host tests from the repository root.
 ```sh
 c++ -std=c++17 -Isrc -Wall -Wextra -Werror tests/pcb/probe.cpp -o /tmp/pcb-probe-test
 /tmp/pcb-probe-test
+python tests/pcb/replay.py /tmp/pcb-replay
 ./build/build.sh --clean VERSION=2.3.1c-pcb2
 ```
+
+The replay compiles the C1 scan and recovery methods with simulated motors, probe input, rack and voltage reports. On Windows use a Visual Studio developer shell and pass an output path ending in .exe. To run the controller round trips, set PCB_REPLAY to the absolute path of this executable and run `python -m pytest tests/integration/test_pcb_review.py` in the matching controller checkout. The replay does not exercise physical motion, the USB transport, the probe electronics or real charging.
 
 Before installation, record versions, preserve the full SD contents and calibration data, and verify recovery with the matching stock files. See [firmware installation and recovery](../DEVELOPER.md#flashing-the-firmware). Run two or three identical probe-only scans on unchanged uncut stock first. Compare matching XY points across runs and compare the reference independently. Repeat on a rigid flat surface if spikes move.
 
