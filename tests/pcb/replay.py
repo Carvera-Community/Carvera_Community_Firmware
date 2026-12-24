@@ -24,10 +24,10 @@ parts = {
     "probe": section(probe, "bool ZProbe::run_probe(", "bool ZProbe::doProbeAt"),
     "scan": section(grid, "bool CartGridStrategy::pcb_cancelled(", "bool CartGridStrategy::doProbe("),
     "cancel": section(grid, "void CartGridStrategy::cancel_pcb(", "bool CartGridStrategy::handleGcode"),
-    "dispatch": section(grid, "if(gcode->m == 376)", "if(gcode->m == 495"),
+    "dispatch": section(grid, "if(gcode->m == 377)", "if(gcode->m == 495"),
     "g32": section(grid, "if(!doProbe(gcode))", "if(!THEKERNEL->pcb_review.held()"),
     "mode": section(atc, "if(pcb_job) {\n                int mode", "if (gcode->has_letter('Q')"),
-    "change": section(atc, "if(gcode->m == 376 &&", "// gcode->stream->printf(\"Has m"),
+    "change": section(atc, "if(gcode->m == 377 &&", "// gcode->stream->printf(\"Has m"),
     "lift": section(atc, "const auto phase = THEKERNEL->pcb_review.recovery;", 'THEKERNEL->streams->printf("Return to XY position:'),
     "docked": section(atc, 'THEKERNEL->streams->printf("Done ATC', "} else if (g28_triggered)"),
     "power": section(serial, "if(review.recovery == PcbReview::docked && review.charge_seconds", "\n                   }"),
@@ -52,10 +52,10 @@ def replay(case, *actions):
     return result.stdout
 
 
-retry = "M376.3 Q653951 I20 R1"
-park = "M376.4 Q653951 I20 R1 D60"
-pickup = "M376.5 Q653951 I20 R1"
-approve = "M376.1 Q653951"
+retry = "M377.3 Q653951 I20 R1"
+park = "M377.4 Q653951 I20 R1 D60"
+pickup = "M377.5 Q653951 I20 R1"
+approve = "M377.1 Q653951"
 for case in ("partial", "pin", "xy", "z", "miss-z", "pretrigger", "ref"):
     output = replay(case)
     assert "Aborted by halt" in output and "PCB MISS" not in output and "PCB REVIEW" not in output, case
@@ -64,7 +64,7 @@ for case in ("drift", "lost-z", "lost-ref"):
     output = replay(case, retry)
     assert "Aborted by halt" in output and "PCB REVIEW" not in output
 assert "PCB MISS 653951 20 2" in replay("repeat", retry)
-assert "PCB REVIEW" not in replay("miss", "M376.3 Q653951 I20 R2", approve)
+assert "PCB REVIEW" not in replay("miss", "M377.3 Q653951 I20 R2", approve)
 assert "PCB APPROVED" not in replay("miss", "abort", retry, approve)
 for case, actions in [("lost-ref", [park]), ("rack-z", [park]), ("lost-docked-ref", [park, pickup]),
                       ("late-pin", [retry, approve])]:
@@ -77,8 +77,8 @@ for actions in ([retry], [park, pickup]):
     assert "0.1100 0.1100 nan median nan spread nan retry 0 missed trigger" in output
     assert output.index("PCB MISS") < output.index("PCB verify") < output.index("PCB end")
     assert output.count("PCB POINT") == 25 and output.index("PCB REVIEW") < output.index("PCB APPROVED")
-first = "M376.6 Q653951 R1 L2 I1 V450"
-second = "M376.6 Q653951 R2 L2 I15 V900"
+first = "M377.6 Q653951 R1 L2 I1 V450"
+second = "M377.6 Q653951 R2 L2 I15 V900"
 edited = approve + " R2"
 wire = replay("valid", first, second, edited)
 assert wire.index("PCB EDITABLE") < wire.index("PCB REVIEW") < wire.index("PCB EDIT 653951 1 2 1 0.0450")
@@ -94,7 +94,7 @@ for bad in ([first, approve], [first, edited], [first, second, approve], [first,
     result = replay("valid", *bad)
     assert "Aborted by halt" in result and "PCB APPROVED" not in result, bad
 points = (6, 7, 11, 12, 13, 16, 17, 19)
-cap = [f"M376.6 Q653951 R{seq} L8 I{i} V1000" for seq, i in enumerate(points, 1)]
+cap = [f"M377.6 Q653951 R{seq} L8 I{i} V1000" for seq, i in enumerate(points, 1)]
 wire = replay("pads", *cap, approve + " R8")
 assert "PCB POINT 653951 12 0.1900" in wire
 assert wire.count("PCB EDIT ") == 8 and wire.index("PCB EDIT 653951 8 8 19 0.1000") < wire.index("PCB APPROVED")

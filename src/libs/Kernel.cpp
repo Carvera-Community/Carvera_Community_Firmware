@@ -144,6 +144,7 @@ Kernel::Kernel()
     // Initialize user defined variables and subroutine call parameters.
     for(int i = 0; i < 20; ++i) local_vars[i]   = -1.0e6f;
     for(int i = 0; i < 30; ++i) local_params[i] = 0.0f;
+    for(int i = 0; i < 6; ++i) probe_outputs[i] = -1.0e6f;
 
     instance = this; // setup the Singleton instance of the kernel
 
@@ -312,6 +313,18 @@ void Kernel::protocol_from_name(const std::string& name, ProtocolMode& protocol)
     return;
 }
 
+void Kernel::set_feed_hold(bool f)
+{
+    // Jog keeps issuing moves from the loop that would stall on this flag.
+    if(f && this->conveyor != nullptr && this->conveyor->is_continuous_mode()) {
+        return;
+    }
+    this->feed_hold = f;
+    if(this->step_ticker != nullptr) {
+        this->step_ticker->request_feed_hold(f);
+    }
+}
+
 // get current state
 uint8_t Kernel::get_state()
 {
@@ -364,6 +377,7 @@ std::string Kernel::get_query_string()
         running = true;
         str.append("Home");
     } else if (state == HOLD) {
+        running = true;
         str.append("Hold");
     } else if (state == IDLE) {
         str.append("Idle");
@@ -506,7 +520,7 @@ std::string Kernel::get_query_string()
     ok = PublicData::get_value( atc_handler_checksum, get_tool_status_checksum, &tool );
     if (ok) {
 
-	    n= snprintf(buf, sizeof(buf), "|T:%d,%1.3f,%d,%d", tool.active_tool, tool.tool_offset, tool.target_tool, tool.target_collet_type);
+	    n= snprintf(buf, sizeof(buf), "|T:%d,%1.3f,%d,%1.3f", tool.active_tool, tool.tool_offset, tool.target_tool, tool.target_collet_size);
         if(n > sizeof(buf)) n= sizeof(buf);
         str.append(buf, n);
     }
@@ -570,6 +584,22 @@ std::string Kernel::get_query_string()
         if(n > sizeof(buf)) n = sizeof(buf);
         str.append(buf, n);
     }
+
+    // cutter compensation state (append-only status field)
+    CompensationType comp_type = robot->get_compensation_type();
+    int comp_mode = 0;
+    if (comp_type == CompensationType::LEFT) {
+        comp_mode = 41;
+    } else if (comp_type == CompensationType::RIGHT) {
+        comp_mode = 42;
+    }
+    n = snprintf(buf, sizeof(buf), "|CC:%d,%1.3f,%1.3f,%1.3f",
+        comp_mode,
+        robot->from_millimeters(robot->get_compensation_radius()),
+        eeprom_data->TOOL_DIA,
+        eeprom_data->TOOL_DIA_WEAR);
+    if(n > sizeof(buf)) n = sizeof(buf);
+    str.append(buf, n);
 
     // if halted
     if (halted) {
@@ -762,7 +792,7 @@ void Kernel::call_event(_EVENT_ENUM id_event, void * argument)
     bool was_idle = true;
     if(id_event == ON_HALT) {
         this->halted = (argument == nullptr);
-        if(!this->halted && this->feed_hold) this->feed_hold= false; // also clear feed hold
+        if(!this->halted && this->feed_hold) this->set_feed_hold(false); // also clear feed hold
         was_idle = conveyor->is_idle(); // see if we were doing anything like printing
         void *returned_data;
         bool ok = PublicData::get_value( player_checksum, get_progress_checksum, &returned_data );
@@ -961,11 +991,21 @@ void Kernel::check_eeprom_data()
 		this->eeprom_data->TOOLMZ = 0;
 		needrewtite = true;
 	}
-	if(isnan(this->eeprom_data->reserve))
-	{
-		this->eeprom_data->reserve = 0;
+    if(isnan(this->eeprom_data->reserve))
+    {
+        this->eeprom_data->reserve = 0;
+        needrewtite = true;
+    }
+    if(isnan(this->eeprom_data->TOOL_DIA_WEAR))
+    {
+        this->eeprom_data->TOOL_DIA_WEAR = 0;
 		needrewtite = true;
 	}
+    if(isnan(this->eeprom_data->TOOL_DIA))
+    {
+        this->eeprom_data->TOOL_DIA = 0;
+        needrewtite = true;
+    }
 	if(isnan(this->eeprom_data->TOOL))
 	{
 		this->eeprom_data->TOOL = 0;
@@ -990,6 +1030,15 @@ void Kernel::check_eeprom_data()
 			}
 		}
 	}
+
+    if (isnan(this->eeprom_data->TOOL_DIA) || this->eeprom_data->TOOL_DIA < 0) {
+        this->eeprom_data->TOOL_DIA = 0;
+        needrewtite = true;
+    }
+    if (isnan(this->eeprom_data->TOOL_DIA_WEAR) || fabsf(this->eeprom_data->TOOL_DIA_WEAR) > 100.0f) {
+        this->eeprom_data->TOOL_DIA_WEAR = 0;
+        needrewtite = true;
+    }
     if(!((this->eeprom_data->tool_not_calibrated & ~1) == 0))
 	{
 		this->eeprom_data->tool_not_calibrated = true;
@@ -1277,9 +1326,9 @@ void Kernel::set_tool_waiting(bool f) {
 	if (!this->tool_waiting) {
 		struct tool_status tool;
 		PublicData::get_value( atc_handler_checksum, get_tool_status_checksum, &tool );
-		if (tool.target_collet_type != 0){
-			uint8_t collet_type = 0;
-			PublicData::set_value( atc_handler_checksum, set_target_collet_type_checksum, &collet_type );
+		if (tool.target_collet_size != 0.0){
+			float collet_size = 0;
+			PublicData::set_value( atc_handler_checksum, set_target_collet_size_checksum, &collet_size );
 		}
 	}
 }

@@ -6,7 +6,7 @@ Experimental. Use a calibrated wireless T0 Z probe on a homed C1 in milling mode
 
 In the matching Community Controller, open **Config and Run**, enable **Auto Leveling**, configure the area, points and clearance, then select **PCB probe and review**. Start at the beginning of the file. Verify that the preview clears holes, clamps and other obstacles. Check the entire travel path, including the return to the first point. The work origin and work Z still need to be correct.
 
-For a probe-only test, use the usual rectangular G31 or G32 with Q1 added. Verify support first with `M376 Q1` and require `PCB READY 1`. Older firmware may ignore an unfamiliar parameter. Use the validated starting position, area, clearance and probe setup for your machine. Each axis needs at least three points and must fit its configured grid. A standalone scan enables compensation after validation. Inspect it with M375.1 and clear with M370. Never put a standalone probe-only test in a cutting program.
+For a probe-only test, use the usual rectangular G31 or G32 with Q1 added. Verify support first with `M377 Q1` and require `PCB READY 1`. Older firmware may ignore an unfamiliar parameter. Use the validated starting position, area, clearance and probe setup for your machine. Each axis needs at least three points and must fit its configured grid. A standalone scan enables compensation after validation. Inspect it with M375.1 and clear with M370. Never put a standalone probe-only test in a cutting program.
 
 The fast surface find is separate. Each slow contact returns to clearance and checks release. In Adaptive mode, the first valid touch at a new grid point is enough when it agrees with the median offset of at least three measured neighbors within pcb_max_spread. Otherwise the firmware takes three touches. References, retried points and spatial rechecks always use three. Turn Adaptive off for three touches throughout. Slow travel is limited to the lesser of the configured maximum and the scan clearance plus 1 mm. The starting point is measured independently as the reference, as grid point zero and again at the end. A missed fast find or reference, an interrupted or unverified stroke, and a failed release stop the scan. Inspect the machine after any halt. The probe may still be down.
 
@@ -38,9 +38,15 @@ The matching Controller holds the job before milling if a non-reference point st
 
 Each recovery command carries the job ID, point index and current revision. Every correction goes through whole-grid validation and a separate final map review. Estimated points are listed with one-based column and row numbers from the front left. An estimate can hide a real depression. Abort if the setup has moved or the surface is uncertain.
 
+## Inspecting and editing the map
+
+The heatmap shows the back of the board at the top. Select a point to see its machine XY and original Z offset. **Show original** compares the proposed map with the readings. **Set point** changes one offset. **Cap above** lowers all non-reference offsets above the selected value. Lowering an offset cuts deeper. The reference is locked and each change must stay within ±0.1000 mm of the original reading. Use **Undo** or **Reset all** before sending.
+
+**Send edits** writes a CSV backup under the Controller data directory in `pcb-maps` and locks the edits. The Controller sends one ordered batch using M377.6. The firmware checks each point, verifies the complete surface at the end and returns the accepted offsets. Missing or mismatched replies prevent approval. Inspect the final map before choosing **Approve & start milling**.
+
 ## Controller and playback
 
-The Controller requests recovery support with M376 Q followed by a per-run ID and R2. After a matching R2 reply it buffers setup, including M495 with that Q value and U2 (three touches) or U3 (adaptive), then starts `play` with the matching `-Q` option. The file player clears the old grid and allows setup only. The scan sends one indexed `PCB POINT` per location and a `PCB REVIEW` summary. The Controller checks the ID, dimensions and completeness of the map. Confirm sends M376.1 with the same ID, enabling compensation and releasing playback. Cancel aborts. Loss of the Controller during review leaves the file held. Abort and start a fresh scan after reconnecting.
+The Controller requests recovery support with M377 Q followed by a per-run ID and R2. After a matching R2 reply it buffers setup, including M495 with that Q value and U2 (three touches) or U3 (adaptive), then starts `play` with the matching `-Q` option. The file player clears the old grid and allows setup only. The scan sends one indexed `PCB POINT` per location and a `PCB REVIEW` summary. The Controller checks the ID, dimensions and completeness of the map. Confirm sends M377.1 with the same ID, enabling compensation and releasing playback. Cancel aborts. Loss of the Controller during review leaves the file held. Abort and start a fresh scan after reconnecting.
 
 Standalone scans and older controllers without U1 retain the halt on unresolved readings. U1 retains spread recovery only. A rejected scan raises a probe halt. The halt handlers discard motion, automation scripts and file playback. After a failed PCB scan, saved grid loading is blocked until an explicit grid clear or a successful scan. A PCB job cannot use the last-job shortcut. Always scan again after moving or flipping stock.
 
@@ -52,7 +58,7 @@ Run the host tests from the repository root.
 c++ -std=c++17 -Isrc -Wall -Wextra -Werror tests/pcb/probe.cpp -o /tmp/pcb-probe-test
 /tmp/pcb-probe-test
 python tests/pcb/replay.py /tmp/pcb-replay
-./build/build.sh --clean VERSION=2.3.1c-pcb2
+./build/build.sh --clean
 ```
 
 The replay compiles the C1 scan and recovery methods with simulated motors, probe input, rack and voltage reports. On Windows use a Visual Studio developer shell and pass an output path ending in .exe. To run the controller round trips, set PCB_REPLAY to the absolute path of this executable and run `python -m pytest tests/integration/test_pcb_review.py` in the matching controller checkout. The replay does not exercise physical motion, the USB transport, the probe electronics or real charging.

@@ -341,7 +341,7 @@
         },
         "R": {
           "required": false,
-          "description": "1 skips the home move before probing.",
+          "description": "1 uses the current position as the grid origin.",
           "default": null
         }
       }
@@ -418,7 +418,7 @@
         },
         "R": {
           "required": false,
-          "description": "1 skips the home move before probing.",
+          "description": "1 uses the current position as the grid origin.",
           "default": null
         }
       }
@@ -472,7 +472,7 @@
         },
         "R": {
           "required": false,
-          "description": "1 skips the home move before probing.",
+          "description": "1 uses the current position as the grid origin.",
           "default": null
         }
       }
@@ -512,6 +512,40 @@
           "description": "Probe feed.",
           "default": 600,
           "unit": "mm/min"
+        },
+        "R": {
+          "required": false,
+          "description": "Rapid feed between points.",
+          "default": 800,
+          "unit": "mm/min"
+        }
+      }
+    },
+    "G34": {
+      "type": "gcode",
+      "description": "Probe the bed Z along X at the current Y position and add the Z profile to flex compensation. Uses the X grid of the stored flex data and keeps a Y profile from G33. X and I set a new grid from the current X when there is no flex data",
+      "parameters": {
+        "X": {
+          "required": false,
+          "description": "Travel distance along X for a new grid. Not allowed with a Y profile from G33.",
+          "default": null,
+          "unit": "mm"
+        },
+        "I": {
+          "required": false,
+          "description": "Number of points for a new grid. Not allowed with a Y profile from G33.",
+          "default": null
+        },
+        "L": {
+          "required": false,
+          "description": "Repeat measurements at each point.",
+          "default": 1
+        },
+        "H": {
+          "required": false,
+          "description": "Probe height used instead of the configured one.",
+          "default": null,
+          "unit": "mm"
         },
         "R": {
           "required": false,
@@ -666,6 +700,38 @@
           "unit": "mm/min"
         }
       }
+    },
+    "G40": {
+      "type": "gcode",
+      "description": "Cancel cutter compensation. Finishes moves still held for lookahead, then motion follows the programmed path.",
+      "parameters": {},
+      "notes": "Also clears an XY offset held across G18/G19. A halt cancels compensation."
+    },
+    "G41": {
+      "type": "gcode",
+      "description": "Cutter compensation on, tool to the left of travel. Requires G17 and G90.",
+      "parameters": {
+        "D": {
+          "required": false,
+          "description": "Nominal cutter diameter. If omitted, the diameter stored by M493.3 is used. Stored wear is added either way, and the sum must be greater than 0.",
+          "default": null,
+          "unit": "mm"
+        }
+      },
+      "notes": "The first moves are held until the corner can be offset; G40 runs what remains. G2/G3 must use I/J. R, A, or an inward arc no larger than the tool radius halts and cancels compensation. G18/G19 hold the current XY offset until G17. G10, G53, G92, a workspace or distance-mode change, and M3, M4, M5, M6, and M30 also halt and cancel it."
+    },
+    "G42": {
+      "type": "gcode",
+      "description": "Cutter compensation on, tool to the right of travel. Requires G17 and G90.",
+      "parameters": {
+        "D": {
+          "required": false,
+          "description": "Nominal cutter diameter. If omitted, the diameter stored by M493.3 is used. Stored wear is added either way, and the sum must be greater than 0.",
+          "default": null,
+          "unit": "mm"
+        }
+      },
+      "notes": "The first moves are held until the corner can be offset; G40 runs what remains. G2/G3 must use I/J. R, A, or an inward arc no larger than the tool radius halts and cancels compensation. G18/G19 hold the current XY offset until G17. G10, G53, G92, a workspace or distance-mode change, and M3, M4, M5, M6, and M30 also halt and cancel it."
     },
     "G53": {
       "type": "gcode",
@@ -854,9 +920,9 @@
           "description": "Tool number to change to. Special numbers are 0 probe, -1 none, 999990 3D Probe",
           "default": null
         },
-        "S": {
+        "K": {
           "required": false,
-          "description": "Collet type 1–6. On an ATC machine, move to the manual tool-change position first so the collet can be swapped.",
+          "description": "Collet diameter in mm (e.g. 3.175, 6, 8; max 8). On an ATC machine, move to the manual tool-change position first so the collet can be swapped.",
           "default": null
         },
         "R": {
@@ -1116,6 +1182,17 @@
         "text": {
           "required": false,
           "description": "Text after M118, no space",
+          "default": null
+        }
+      }
+    },
+    "M118.1": {
+      "type": "mcode",
+      "description": "Print an expression and its value on one line, as [expression] = value.",
+      "parameters": {
+        "P": {
+          "required": true,
+          "description": "Expression to evaluate and print.",
           "default": null
         }
       }
@@ -1494,9 +1571,102 @@
     "M375.1": {
       "type": "mcode",
       "description": "Print the current bed-leveling grid to the console.",
+      "parameters": {
+        "S": {
+          "required": false,
+          "description": "Short status-only print. Does not print each grid point.",
+          "default": null
+        }
+      }
+    },
+    "M375.2": {
+      "type": "mcode",
+      "description": "Create an empty in-memory autoleveling grid. Compensation remains disabled.",
+      "parameters": {
+        "X": {
+          "required": true,
+          "description": "Grid start X in MCS.",
+          "default": null,
+          "unit": "mm"
+        },
+        "Y": {
+          "required": true,
+          "description": "Grid start Y in MCS.",
+          "default": null,
+          "unit": "mm"
+        },
+        "A": {
+          "required": true,
+          "description": "Grid width.",
+          "default": null,
+          "unit": "mm"
+        },
+        "B": {
+          "required": true,
+          "description": "Grid length.",
+          "default": null,
+          "unit": "mm"
+        },
+        "I": {
+          "required": true,
+          "description": "Number of points in X, at least 2.",
+          "default": null
+        },
+        "J": {
+          "required": true,
+          "description": "Number of points in Y, at least 2.",
+          "default": null
+        }
+      }
+    },
+    "M375.3": {
+      "type": "mcode",
+      "description": "Set one point in the current in-memory autoleveling grid.",
+      "parameters": {
+        "I": {
+          "required": true,
+          "description": "Zero-based X point index.",
+          "default": null
+        },
+        "J": {
+          "required": true,
+          "description": "Zero-based Y point index.",
+          "default": null
+        },
+        "Z": {
+          "required": true,
+          "description": "Z compensation at this point.",
+          "default": null,
+          "unit": "mm"
+        }
+      }
+    },
+    "M375.4": {
+      "type": "mcode",
+      "description": "Validate and enable compensation with the current in-memory autoleveling grid.",
+      "parameters": {}
+    },
+    "M375.5": {
+      "type": "mcode",
+      "description": "Disable the current autoleveling grid compensation. Unlike M370, no grid clearing is performed: may be useful for tool change since TLO computation is affected by the grid.",
       "parameters": {}
     },
     "M376": {
+      "type": "mcode",
+      "description": "Add a Z ramp along X to the leveling grid, for example to correct 4th axis pitch (M469.6 S3). With no grid active, creates one covering the machine travel. Refuses an active grid that does not cover the travel.",
+      "parameters": {
+        "X": {
+          "required": true,
+          "description": "X position where the ramp is zero.",
+          "unit": "mm"
+        },
+        "I": {
+          "required": true,
+          "description": "Z change per mm of X."
+        }
+      }
+    },
+    "M377": {
       "type": "mcode",
       "description": "Check C1 PCB review support. Returns PCB READY and the supplied ID.",
       "parameters": {
@@ -1512,7 +1682,7 @@
         }
       }
     },
-    "M376.1": {
+    "M377.1": {
       "type": "mcode",
       "description": "Approve the pending C1 PCB grid for the matching job and enable compensation.",
       "parameters": {
@@ -1528,7 +1698,7 @@
         }
       }
     },
-    "M376.2": {
+    "M377.2": {
       "type": "mcode",
       "description": "Apply the displayed reference-relative estimate at the held PCB point and validate again.",
       "parameters": {
@@ -1549,7 +1719,7 @@
         }
       }
     },
-    "M376.3": {
+    "M377.3": {
       "type": "mcode",
       "description": "Recheck the original PCB reference and retry suspect points.",
       "parameters": {
@@ -1570,7 +1740,7 @@
         }
       }
     },
-    "M376.4": {
+    "M377.4": {
       "type": "mcode",
       "description": "Return wireless T0 to the charging holder while keeping playback held.",
       "parameters": {
@@ -1596,7 +1766,7 @@
         }
       }
     },
-    "M376.5": {
+    "M377.5": {
       "type": "mcode",
       "description": "Pick up and calibrate T0 after charging, then retry suspect PCB points.",
       "parameters": {
@@ -1617,7 +1787,7 @@
         }
       }
     },
-    "M376.6": {
+    "M377.6": {
       "type": "mcode",
       "description": "Edit a held PCB grid without starting milling. Wait for each PCB EDIT response.",
       "parameters": {
@@ -2556,6 +2726,74 @@
       "description": "Not implemented. The square probe is M466.1.",
       "parameters": {}
     },
+    "M468": {
+      "type": "mcode",
+      "description": "CAM probing helper macro. Optionally sets WCS from last probe operation using an offset. Optionally compares last probe operation against supplied values and errors if outside a supplied tolerance value. Can be run silently",
+      "parameters": {
+        "P": {
+          "required": false,
+          "description": "Work coordinate system: 1 G54 to 9 G59.3, 0 is the active one.",
+          "default": 0
+        },
+        "X": {
+          "required": false,
+          "description": "Expected X of the probed point (#154). Becomes the new X when S1 is set.",
+          "default": null
+        },
+        "Y": {
+          "required": false,
+          "description": "Expected Y of the probed point (#155). Becomes the new Y when S1 is set.",
+          "default": null
+        },
+        "Z": {
+          "required": false,
+          "description": "Expected Z of the probed point (#156). Becomes the new Z when S1 is set.",
+          "default": null
+        },
+        "R": {
+          "required": false,
+          "description": "Angle of the probed edge. The rotation becomes #153 minus R.",
+          "default": null,
+          "unit": "deg"
+        },
+        "D": {
+          "required": false,
+          "description": "Nominal size in X to compare last probe bore/boss against (#151)",
+          "default": null
+        },
+        "E": {
+          "required": false,
+          "description": "Nominal size in Y to compare last probe bore/boss against (#152)",
+          "default": null
+        },
+        "T": {
+          "required": false,
+          "description": "Position tolerance for X, Y and Z.",
+          "default": null
+        },
+        "U": {
+          "required": false,
+          "description": "Size tolerance for D and E.",
+          "default": null
+        },
+        "Q": {
+          "required": false,
+          "description": "Angle tolerance for R.",
+          "default": null,
+          "unit": "deg"
+        },
+        "W": {
+          "required": false,
+          "description": "W1 prints the measured values and deviations.",
+          "default": 0
+        },
+        "S": {
+          "required": false,
+          "description": "1 updates the WCS offset (and rotation, if R is given). Otherwise only checks are run.",
+          "default": 0
+        }
+      }
+    },
     "M469.1": {
       "type": "mcode",
       "description": "Calibrate Anchor 1 with the 3D probe. Check MDI for the config-set line to keep the result.",
@@ -2637,7 +2875,7 @@
     },
     "M469.6": {
       "type": "mcode",
-      "description": "Calibrate A-axis centre of rotation. This is the current Controller calibration flow for the 4th axis.",
+      "description": "Find the A-axis rotation centre from a round artifact in the chuck and write its Y and Z to the active work coordinate system. Start with the probe just above the artifact at the X to measure. With X, measures again at a second X position and reports the axis yaw and pitch. S chooses what is written.",
       "parameters": {
         "I": {
           "required": false,
@@ -2652,7 +2890,7 @@
         },
         "D": {
           "required": false,
-          "description": "Probe tip diameter.",
+          "description": "Probe tip diameter, up to 6 mm. The artifact diameter is R.",
           "default": "zprobe.probe_tip_diameter",
           "unit": "mm",
           "default_source": "zprobe.probe_tip_diameter"
@@ -2668,6 +2906,17 @@
           "description": "Positioning feed.",
           "default": 400,
           "unit": "mm/min"
+        },
+        "X": {
+          "required": false,
+          "description": "Distance from the start to a second measurement along the same artifact diameter. The probe feeds there at the clearance height with the probe armed. At least 10 mm; 0 measures once. Z0 is set midway between the two.",
+          "default": 0,
+          "unit": "mm"
+        },
+        "S": {
+          "required": false,
+          "description": "0 reports only and leaves the WCS unchanged. 1 writes the WCS Y and Z and keeps its R. 2 also writes the measured yaw as its R (needs X). 3 does the same as 2 and adds the measured pitch to the leveling grid as a Z ramp along X, then saves the grid (needs X).",
+          "default": 1
         }
       }
     },
@@ -3227,10 +3476,10 @@
     },
     "M493.3": {
       "type": "mcode",
-      "description": "Set TLO directly.",
+      "description": "Set tool length, stored cutter diameter, or diameter wear.",
       "parameters": {
         "Z": {
-          "required": true,
+          "required": false,
           "description": "TLO value.",
           "default": null,
           "unit": "mm"
@@ -3240,8 +3489,25 @@
           "description": "Set tool length from the current Z, as a height above Z0.",
           "default": null,
           "unit": "mm"
+        },
+        "D": {
+          "required": false,
+          "description": "Stored nominal cutter diameter used by G41/G42 when they omit D. Must be greater than 0.",
+          "default": null,
+          "unit": "mm"
+        },
+        "W": {
+          "required": false,
+          "description": "Diameter wear added to the nominal diameter when G41/G42 starts. May be negative.",
+          "default": null,
+          "unit": "mm"
         }
       }
+    },
+    "M493.4": {
+      "type": "mcode",
+      "description": "Report tool length, stored cutter diameter, diameter wear, and the tool-setter position.",
+      "parameters": {}
     },
     "M493.5": {
       "type": "mcode",
@@ -3256,11 +3522,11 @@
     },
     "M493.6": {
       "type": "mcode",
-      "description": "Select collet type during ATC.",
+      "description": "Set the target collet during an ATC tool change.",
       "parameters": {
-        "S": {
+        "K": {
           "required": false,
-          "description": "Collet 1–6.",
+          "description": "Collet diameter in mm (e.g. 3.175); 0 clears the target.",
           "default": null
         }
       }
@@ -3379,6 +3645,11 @@
           "unit": "mm"
         }
       }
+    },
+    "M496": {
+      "type": "mcode",
+      "description": "Go to the configured clearance position. Same as M496.1.",
+      "parameters": {}
     },
     "M496.1": {
       "type": "mcode",
@@ -4636,7 +4907,7 @@
     },
     "$#": {
       "type": "shell",
-      "description": "Print WCS and offset tables (grbl-style).",
+      "description": "Print WCS, offset tables (grbl-style), and homing status.",
       "parameters": {}
     },
     "$J": {

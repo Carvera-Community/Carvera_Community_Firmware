@@ -1384,8 +1384,10 @@ void SimpleShell::model_command( string parameters, StreamOutput *stream )
 			break;
 		case CARVERA_AIR:			
 			stream->printf("model = %s, %u, %d, %d\n", "CA1", model_number, THEKERNEL->factory_set->FuncSetting, THEKERNEL->probe_addr);
-            if(THEKERNEL->is_flex_compensation_load_error()) {
+            if(THEKERNEL->is_flex_compensation_load_error() == 1) {
                 stream->printf("ERROR: Could not load flex compensation data\n");
+            }else if(THEKERNEL->is_flex_compensation_load_error() == 2) {
+                stream->printf("ERROR: Configured flex compensation size too big. Max size is 30\n");
             }
             break;
 		default:
@@ -1783,6 +1785,7 @@ void SimpleShell::grblDP_command( string parameters, StreamOutput *stream)
     [G92:0.000,0.000,0.000]
     [TLO:0.000]
     [PRB:0.000,0.000,0.000:0]
+    [HOME:true,true,true,false]
     */
 
     bool verbose = shift_parameter( parameters ).find_first_of("Vv") != string::npos;
@@ -1838,6 +1841,12 @@ void SimpleShell::grblDP_command( string parameters, StreamOutput *stream)
     uint8_t ps;
     std::tie(px, py, pz, ps) = THEROBOT->get_last_probe_position();
     stream->printf("[PRB:%1.4f,%1.4f,%1.4f:%d]\n", THEROBOT->from_millimeters(px), THEROBOT->from_millimeters(py), THEROBOT->from_millimeters(pz), ps);
+
+    stream->printf("[HOME:%s,%s,%s,%s]\n",
+        THEROBOT->is_homed(X_AXIS) ? "true" : "false",
+        THEROBOT->is_homed(Y_AXIS) ? "true" : "false",
+        THEROBOT->is_homed(Z_AXIS) ? "true" : "false",
+        THEROBOT->is_home_override() ? "true" : "false");
 }
 
 void SimpleShell::get_command( string parameters, StreamOutput *stream)

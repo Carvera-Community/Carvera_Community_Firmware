@@ -96,6 +96,7 @@ class ZProbe: public Module
 public:
     ZProbe() : invert_override(false),invert_probe(false) {
         probe_calibration_safety_margin = 0.1F;
+        probe_crash_count = 0;
         reset_probe_tracking();
     };
 
@@ -150,6 +151,7 @@ private:
     void calibrate_probe_bore();
     void calibrate_probe_boss();
     void single_axis_probe_double_tap();
+    void set_wcs_from_probe_result(Gcode *gcode);
     void calibrate_Z(Gcode *gc);
     uint32_t read_probe(uint32_t dummy);
     uint32_t read_calibrate(uint32_t dummy);
@@ -214,6 +216,9 @@ private:
     // zprobe.calibrate_safety_margin
     float probe_calibration_safety_margin;
     bool require_probe_trigger_for_calibration = true;
+    // zprobe.probe_safe_margin - separate margin for M491.2 probe-safe measurements
+    // zprobe.probe_safe_margin - separate margin for M491.3 probe-safe measurements
+    float probe_safe_margin;
     // Z position when probe pin triggered        
     volatile float probe_pin_position;
     volatile float calibrate_current_z;

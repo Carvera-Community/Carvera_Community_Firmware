@@ -16,9 +16,9 @@ struct StreamOutput {
 struct Gcode {
     std::string line;
     StreamOutput *stream = &output;
-    int m = 376, subcode = 0;
+    int m = 377, subcode = 0;
     Gcode(std::string s, StreamOutput *out = &output) : line(s), stream(out) {
-        if(line.find("M376.") == 0) subcode = line[5] - '0';
+        if(line.find("M377.") == 0) subcode = line[5] - '0';
     }
     int get_int(char c, char **end = nullptr) {
         auto i = line.find(c);
@@ -229,7 +229,7 @@ int main(int argc, char **argv) {
         cart.x_size = 70.100F;
         cart.y_size = 40.100F;
     }
-    Gcode ready("M376 Q653951 R2"), setup("M495 X10.3928Y10.3928O5F5A79.2144B49.2144I5J5H5Q653951U3");
+    Gcode ready("M377 Q653951 R2"), setup("M495 X10.3928Y10.3928O5F5A79.2144B49.2144I5J5H5Q653951U3");
     cart.command(&ready);
     puts("ok");
     review.start(653951);
