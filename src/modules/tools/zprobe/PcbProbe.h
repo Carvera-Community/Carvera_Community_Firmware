@@ -63,6 +63,15 @@ struct Surface {
     int unresolved = -1;
     int cursor = 0; // Next serpentine position. Grid storage remains row-major.
 
+    float range() const {
+        float low = grid[0], high = grid[0];
+        for(int i = 1; i < nx*ny; ++i) {
+            low = fminf(low, grid[i]);
+            high = fmaxf(high, grid[i]);
+        }
+        return high - low;
+    }
+
     bool valid_reference(float spread) const {
         return grid && cursor > 0 && cursor <= nx*ny && std::isfinite(reference)
             && std::isfinite(grid[0]) && fabsf(grid[0]) <= spread + 0.000001F;

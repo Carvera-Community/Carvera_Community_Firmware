@@ -77,4 +77,25 @@ for actions in ([retry], [park, pickup]):
     assert "0.1100 0.1100 nan median nan spread nan retry 0 missed trigger" in output
     assert output.index("PCB MISS") < output.index("PCB verify") < output.index("PCB end")
     assert output.count("PCB POINT") == 25 and output.index("PCB REVIEW") < output.index("PCB APPROVED")
+first = "M376.6 Q653951 R1 L2 I1 V450"
+second = "M376.6 Q653951 R2 L2 I15 V900"
+edited = approve + " R2"
+wire = replay("valid", first, second, edited)
+assert wire.index("PCB EDITABLE") < wire.index("PCB REVIEW") < wire.index("PCB EDIT 653951 1 2 1 0.0450")
+assert wire.index("PCB EDIT 653951 2 2 15 0.0900") < wire.index("PCB APPROVED")
+assert "PCB APPROVED" not in replay("valid", first, second)
+assert "PCB APPROVED" not in replay("valid", first, "abort", second, edited)
+assert "PCB EDIT " not in replay("valid", first.replace("653951", "653952"))
+assert "PCB EDIT " not in replay("late-pin", retry, first)
+for bad in ([first, approve], [first, edited], [first, second, approve], [first, first],
+            [second], [first, second.replace("I15", "I1")], [first, second.replace("L2", "L3")],
+            [first.replace("I1", "I0")], [first.replace("I1", "I25")], [first.replace("V450", "V2000")],
+            [first.replace("V450", "Vnan")], [first.replace("V450", "")]):
+    result = replay("valid", *bad)
+    assert "Aborted by halt" in result and "PCB APPROVED" not in result, bad
+points = (6, 7, 11, 12, 13, 16, 17, 19)
+cap = [f"M376.6 Q653951 R{seq} L8 I{i} V1000" for seq, i in enumerate(points, 1)]
+wire = replay("pads", *cap, approve + " R8")
+assert "PCB POINT 653951 12 0.1900" in wire
+assert wire.count("PCB EDIT ") == 8 and wire.index("PCB EDIT 653951 8 8 19 0.1000") < wire.index("PCB APPROVED")
 print("C1 wire replay passed")

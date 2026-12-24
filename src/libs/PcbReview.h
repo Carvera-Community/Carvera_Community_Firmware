@@ -10,6 +10,8 @@ struct PcbReview {
     int job = 0;
     bool pending = false;
     bool approved = false;
+    // A single ordered batch keeps each adjustment relative to its original reading.
+    uint16_t edits = 0, edit_count = 0, last_edit = 0;
     bool recoverable = false;
     bool retry_misses = false;
     bool adaptive = false;

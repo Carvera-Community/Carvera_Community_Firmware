@@ -619,11 +619,46 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
                 }
                 return true;
             }
+            if(gcode->subcode == 6) {
+                if(!pcb_map || !review.pending || review.job != id || review.recovery != PcbReview::none) {
+                    gcode->stream->printf("PCB stale edit ignored\r\n");
+                    return true;
+                }
+                const int n = surface.nx * surface.ny;
+                const int i = gcode->get_int('I'), seq = gcode->get_int('R'), count = gcode->get_int('L');
+                char *end = nullptr;
+                // The reported reading is rounded to 0.0001 mm (half a unit of tolerance).
+                const float z = gcode->get_int('V', &end) / 10000.0F;
+                if(!end || (*end && *end != ' ' && *end != '\r' && *end != '\n') ||
+                   seq != review.edits + 1 || seq > count || count >= n ||
+                   (review.edits && count != review.edit_count) || i <= review.last_edit || i >= n ||
+                   !at_pcb_clearance() || !review.same_pose(THEROBOT) || !surface.valid_reference(pcb_spread) ||
+                   !std::isfinite(grid[i]) || fabsf(grid[i] - z) > 0.100051F) {
+                    gcode->stream->printf("ERROR: Invalid PCB edit or hold position\r\n");
+                    reject_pcb();
+                    return true;
+                }
+                grid[i] = z;
+                review.last_edit = i;
+                review.edits = seq;
+                review.edit_count = count;
+                if(seq == count) {
+                    if(surface.suspect(pcb_residual) >= 0) {
+                        gcode->stream->printf("ERROR: Edited PCB grid failed surface check\r\n");
+                        reject_pcb();
+                        return true;
+                    }
+                    THEROBOT->set_max_delta(surface.range());
+                }
+                gcode->stream->printf("PCB EDIT %d %d %d %d %.4f\r\n", id, seq, count, i, grid[i]);
+                return true;
+            }
             if(gcode->subcode == 0 && id > 0 && id <= 999999 &&
                THEKERNEL->factory_set->MachineModel == CARVERA && !THEKERNEL->pcb_review.job) {
                 gcode->stream->printf("PCB READY %d%s\r\n", id, gcode->get_int('R') == 2 ? " R2" : gcode->get_int('R') == 1 ? " R1" : "");
             } else if(gcode->subcode == 1 && pcb_map && review.pending && review.job == id) {
                 if(!at_pcb_clearance() || !review.same_pose(THEROBOT) || !surface.valid_reference(pcb_spread) ||
+                   review.edits != review.edit_count || gcode->get_int('R') != review.edits ||
                    !review.accept(id)) {
                     gcode->stream->printf("ERROR: PCB approval position or reference invalid\r\n");
                     reject_pcb();
@@ -1088,20 +1123,16 @@ bool CartGridStrategy::finish_pcb(StreamOutput *stream, int id)
         return true;
     }
     review.recovery = PcbReview::none;
-    float low = grid[0], high = grid[0];
-    for(int i = 0; i < nx*ny; ++i) {
-        low = fminf(low, grid[i]);
-        high = fmaxf(high, grid[i]);
-    }
     print_bed_level(stream);
     if(pcb_cancelled()) return false;
-    THEROBOT->set_max_delta(high - low);
+    THEROBOT->set_max_delta(surface.range());
     if(THEKERNEL->pcb_review.job) {
         if(!review.request(id)) return false;
         review.save_pose(THEROBOT);
         for(int i = 0; i < nx*ny; ++i) {
             stream->printf("PCB POINT %d %d %.4f\r\n", id, i, grid[i]);
         }
+        stream->printf("PCB EDITABLE %d 1 %.4f %.4f %.4f %.4f\r\n", id, x_start, y_start, surface.dx, surface.dy);
         stream->printf("PCB REVIEW %d %d %d %.4f %.4f %d %d\r\n", id, nx, ny,
                        surface.reference, surface.end, pcb_retries, surface.rechecks);
     } else {

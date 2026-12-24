@@ -20,9 +20,13 @@ struct Gcode {
     Gcode(std::string s, StreamOutput *out = &output) : line(s), stream(out) {
         if(line.find("M376.") == 0) subcode = line[5] - '0';
     }
-    int get_int(char c) {
+    int get_int(char c, char **end = nullptr) {
         auto i = line.find(c);
-        return i == std::string::npos ? 0 : atoi(line.c_str()+i+1);
+        if(i == std::string::npos) return 0;
+        auto start = line.c_str()+i+1;
+        int value = strtol(start, end, 10);
+        if(end && *end == start) *end = nullptr;
+        return value;
     }
     unsigned get_uint(char c) { return get_int(c); }
 };
@@ -151,6 +155,16 @@ void Robot::delta_move(float *d, float, int) {
     if(review.revision && i >= 20 && i < 25 && fabsf(axis[1]+173.818F)<.01F) z = board[i];
     if(i == 20 && fabsf(axis[1]+173.818F)<.01F) z = scenario == "valid" ? .120F : .110F;
     if(scenario == "drift" && review.revision) z = .100F;
+    if(scenario == "pads") {
+        const int offsets[] = {
+             0,  70, 100,  95,   5,
+            55, 145, 135,  95,  50,
+            70, 160, 190, 155,  70,
+            75, 130, 110,  75, 120,
+            75,  80,  90,  65,  75
+        };
+        z = i < 25 ? .020F + offsets[i]/1000.0F : .025F;
+    }
     axis[2] += d[2];
     motors[2].steps = lroundf((axis[2] + (probe.probe_detected ? 1+z : 0))*200);
     if(miss && scenario == "partial") motors[2].steps += 1;
@@ -209,6 +223,12 @@ void mode(Gcode *gcode) {
 int main(int argc, char **argv) {
     CHECK(argc == 2);
     scenario = argv[1];
+    if(scenario == "pads") {
+        cart.x_start = -342.210F;
+        cart.y_start = -218.475F;
+        cart.x_size = 70.100F;
+        cart.y_size = 40.100F;
+    }
     Gcode ready("M376 Q653951 R2"), setup("M495 X10.3928Y10.3928O5F5A79.2144B49.2144I5J5H5Q653951U3");
     cart.command(&ready);
     puts("ok");
@@ -227,7 +247,7 @@ int main(int argc, char **argv) {
     }
     puts("M400\nok\nM494.2\nok\nDone ATC");
     CHECK(review.next(nullptr) == PcbReview::hold && !cart.enabled);
-    if(scenario != "valid") {
+    if(scenario != "valid" && scenario != "pads") {
         CHECK(review.missed && review.index == 20 && cart.surface.cursor == 20 && touches == 3);
         CHECK(fabsf(cart.grid[1]-.055F)<.0001F && fabsf(cart.grid[15]-.100F)<.0001F);
         CHECK(std::isnan(cart.grid[20]) && std::isnan(cart.grid[21]));
@@ -252,6 +272,14 @@ int main(int argc, char **argv) {
         if(scenario == "lost-docked-ref" && review.recovery == PcbReview::docked) cart.surface.reference = NAN;
         Gcode command(line);
         cart.command(&command);
+        if(command.subcode == 6) {
+            CHECK(moves == before);
+            if(!kernel.halted && review.pending && review.edits) {
+                const int i = review.last_edit;
+                CHECK(i && i < 25 && fabsf(cart.grid[i] - command.get_int('V')/10000.0F) < .00001F);
+                if(i < 20) saved[i] = cart.grid[i];
+            }
+        }
         if(!kernel.halted) change_tool(&command);
         puts("ok");
         if(atc_status != NONE) rack.complete_change();
