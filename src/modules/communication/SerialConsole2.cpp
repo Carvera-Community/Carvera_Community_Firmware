@@ -15,6 +15,7 @@ using std::string;
 #include "ConfigValue.h"
 #include "libs/nuts_bolts.h"
 #include "SerialConsole2.h"
+#include "us_ticker_api.h"
 #include "libs/RingBuffer.h"
 #include "libs/SerialMessage.h"
 #include "PublicDataRequest.h"
@@ -91,7 +92,8 @@ void SerialConsole2::on_main_loop(void * argument) {
             	   if (gc.get_value('V') <= 4.2) {
                 	   this->wp_voltage = gc.get_value('V');
                 	   // compare voltage value and switch probe charger
-                	   if (this->wp_voltage <= this->min_voltage) {
+                       if (THEKERNEL->pcb_review.start_charging(wp_voltage, max_voltage) ||
+                           this->wp_voltage <= this->min_voltage) {
                 		   struct pad_switch pad;
                            bool ok = PublicData::get_value(switch_checksum, probecharger_checksum, 0, &pad);
                            if (!ok || !pad.state) {
@@ -110,7 +112,14 @@ void SerialConsole2::on_main_loop(void * argument) {
                     		   PublicData::set_value( switch_checksum, probecharger_checksum, state_checksum, &b );
                            }
                 	   }
-            	   }
+                       auto& review = THEKERNEL->pcb_review;
+                       if(review.recovery == PcbReview::docked && review.charge_seconds && wp_voltage > 0) {
+                           // Only a new voltage report, never a cached status packet, can release the timer.
+                           int remaining = review.voltage_report(wp_voltage, us_ticker_read());
+                           THEKERNEL->streams->printf("PCB POWER %d %d %u %d %.3f %d\r\n",
+                               review.job, review.index, review.revision, remaining, wp_voltage, int(review.charged));
+                       }
+                   }
         	   } else if (received[0] == 'A' && received.length() > 2) {
         		   // get wireless probe address
         		   THEKERNEL->probe_addr = ((uint16_t)received[2] << 8) | received[1];

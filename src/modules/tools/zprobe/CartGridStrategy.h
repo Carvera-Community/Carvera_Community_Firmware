@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LevelingStrategy.h"
+#include "PcbProbe.h"
 
 #include <string>
 #include <tuple>
@@ -18,10 +19,30 @@ public:
     ~CartGridStrategy();
     bool handleGcode(Gcode* gcode);
     bool handleConfig();
+    void cancel_pcb();
+    void retry_pcb();
+    bool can_resume_pcb() const;
 
 private:
 
     bool doProbe(Gcode *gc);
+    bool probe_pcb(StreamOutput *stream, float height, int id);
+    bool pcb_cancelled() const;
+    bool measure_pcb(StreamOutput *stream, int index, const char *stage, float& value);
+    bool finish_pcb(StreamOutput *stream, int id);
+    pcb::Surface surface{};
+    float scan_height, scan_clearance_z;
+    int pcb_retries;
+    int missed_index = -1;
+    bool pcb_ready() const;
+    bool at_pcb_clearance() const;
+    bool hold_miss(StreamOutput *stream, int id);
+    bool run_grid(StreamOutput *stream, int id, bool resume);
+    bool pcb_map = false;
+    bool pcb_failed = false;
+    void reject_pcb();
+    float pcb_spread;
+    float pcb_residual;
     bool scan_bed(Gcode *gc);
     bool findBed(float x, float y, float z);
     void setAdjustFunction(bool on);

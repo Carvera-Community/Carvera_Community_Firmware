@@ -89,6 +89,7 @@
 */
 
 #include "CartGridStrategy.h"
+#include "PcbProbe.h"
 #include "libs/FirmwareFileSystem.h"
 
 #include "Kernel.h"
@@ -102,6 +103,8 @@
 #include "PublicData.h"
 #include "Conveyor.h"
 #include "ZProbe.h"
+#include "StepperMotor.h"
+#include <cstring>
 #include "nuts_bolts.h"
 #include "utils.h"
 
@@ -168,6 +171,8 @@ bool CartGridStrategy::handleConfig()
 
     this->force_debug = false;
 
+    pcb_spread = THEKERNEL->config->value(leveling_strategy_checksum, cart_grid_leveling_strategy_checksum, CHECKSUM("pcb_max_spread"))->as_number(0.020F);
+    pcb_residual = THEKERNEL->config->value(leveling_strategy_checksum, cart_grid_leveling_strategy_checksum, CHECKSUM("pcb_max_residual"))->as_number(0.150F);
     tolerance = THEKERNEL->config->value(leveling_strategy_checksum, cart_grid_leveling_strategy_checksum, tolerance_checksum)->as_number(0.03F);
     save = THEKERNEL->config->value(leveling_strategy_checksum, cart_grid_leveling_strategy_checksum, save_checksum)->as_bool(false);
     do_home = THEKERNEL->config->value(leveling_strategy_checksum, cart_grid_leveling_strategy_checksum, do_home_checksum)->as_bool(true);
@@ -283,7 +288,7 @@ void CartGridStrategy::save_grid(StreamOutput *stream)
     stream->printf("ERROR: File storage is not available on this machine\n");
     return;
 #else
-    if(isnan(grid[0])) {
+    if(isnan(grid[0]) || (pcb_map && !cartesian_grid_active)) {
         stream->printf("error:No grid to save\n");
         return;
     }
@@ -450,12 +455,64 @@ bool CartGridStrategy::load_grid(StreamOutput *stream)
 #endif
 }
 
+void CartGridStrategy::cancel_pcb()
+{
+    if(!pcb_map && !THEKERNEL->pcb_review.job) return;
+    THEKERNEL->pcb_review.start(0);
+    pcb_failed = true;
+    pcb_map = false;
+    setAdjustFunction(false);
+    reset_bed_level();
+}
+
+void CartGridStrategy::reject_pcb()
+{
+    cancel_pcb();
+    if(!THEKERNEL->is_halted()) {
+        THEKERNEL->set_halt_reason(PROBE_FAIL);
+        THEKERNEL->call_event(ON_HALT, nullptr);
+    }
+}
+
 bool CartGridStrategy::handleGcode(Gcode *gcode)
 {
+    // M375.2–5 and the rotary pitch ramp can alter the grid outside PCB review.
+    if(THEKERNEL->pcb_review.job && gcode->has_m &&
+       ((gcode->m == 375 && gcode->subcode != 1) || gcode->m == 376)) {
+        gcode->stream->printf("ERROR: Cannot replace the grid during a PCB job\n");
+        reject_pcb();
+        return true;
+    }
+    if(THEKERNEL->pcb_review.approved &&
+       ((gcode->has_g && (gcode->g == 31 || gcode->g == 32)) ||
+        (gcode->has_m && (gcode->m == 370 || gcode->m == 561 || gcode->m == 495)))) {
+        gcode->stream->printf("ERROR: PCB map changed before playback\n");
+        reject_pcb();
+        return true;
+    }
     if(gcode->has_g) {
         if(gcode->g == 31 || gcode->g == 32) { // do a grid probe
             // first wait for an empty queue i.e. no moves left
             THEKERNEL->conveyor->wait_for_idle();
+
+            const bool pcb_mode = gcode->has_letter('Q');
+            if(pcb_mode) {
+                setAdjustFunction(false);
+                reset_bed_level();
+                pcb_map = true;
+                if(THEKERNEL->factory_set->MachineModel != CARVERA || !THEROBOT->is_homed_all_axes() ||
+                   THEKERNEL->get_laser_mode() || THEROBOT->get_tool_not_calibrated() ||
+                   !zprobe->pcb_ready() || do_manual_attach || flex_compensation_active ||
+                   THEKERNEL->is_halted() || THEKERNEL->is_aborted() ||
+                   gcode->get_int('Q') <= 0 || gcode->get_int('Q') > 999999 || gcode->has_letter('P') ||
+                   !(pcb_spread > 0 && pcb_residual > 0 && std::isfinite(pcb_spread) && std::isfinite(pcb_residual))) {
+                    gcode->stream->printf("ERROR: PCB scan needs homed C1, calibrated released T0 Z probe and valid settings\n");
+                    reject_pcb();
+                    return true;
+                }
+            } else {
+                pcb_map = false;
+            }
 
             // home if needed
             if (do_home && !only_by_two_corners && !(gcode->has_letter('R') && gcode->get_int('R') == 1)){
@@ -469,13 +526,20 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
 
             THEROBOT->disable_segmentation= true;
             if(!doProbe(gcode)) {
+                if(pcb_mode) {
+                    THEROBOT->disable_segmentation = false;
+                    gcode->stream->printf("ERROR: PCB scan rejected. Inspect probe and surface.\n");
+                    reject_pcb();
+                    return true;
+                }
                 gcode->stream->printf("Probe failed to complete, check the initial probe height and/or initial_height settings\n");
             } else {
-                gcode->stream->printf("Probe completed.\n");
+                pcb_failed = false;
+                if(!THEKERNEL->pcb_review.recovery) gcode->stream->printf("Probe completed.\n");
             }
             THEROBOT->disable_segmentation= false;
 
-            if(!after_probe.empty()) {
+            if(!THEKERNEL->pcb_review.held() && !after_probe.empty()) {
                 Gcode gc(after_probe, &(StreamOutput::NullStream));
                 THEKERNEL->call_event(ON_GCODE_RECEIVED, &gc);
             }
@@ -577,7 +641,97 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
         }
 
     } else if(gcode->has_m) {
+        if(gcode->m == 377) {
+            int id = gcode->get_int('Q');
+            auto& review = THEKERNEL->pcb_review;
+            if(gcode->subcode == 4 || gcode->subcode == 5) return true; // handled by the ATC
+            if(gcode->subcode == 2 || gcode->subcode == 3) {
+                if(!pcb_map || review.recovery != PcbReview::point ||
+                   !review.matches(id, gcode->get_int('I'), gcode->get_uint('R'))) {
+                    gcode->stream->printf("PCB stale repair request ignored\r\n");
+                    return true;
+                }
+                if(!can_resume_pcb() || !review.same_pose(THEROBOT)) {
+                    gcode->stream->printf("ERROR: PCB hold position or reference invalid\r\n");
+                    reject_pcb();
+                    return true;
+                }
+                if(gcode->subcode == 3) {
+                    review.recovery = PcbReview::checking;
+                    return true;
+                }
+                if(review.missed) return true; // Never estimate a lost trigger.
+                int i = review.index;
+                const float z = surface.estimate(i, pcb_spread);
+                if(std::isfinite(z)) {
+                    grid[i] = z;
+                    gcode->stream->printf("PCB ESTIMATED %d %d %.4f\r\n", id, i, z);
+                }
+                if(!finish_pcb(gcode->stream, id)) {
+                    gcode->stream->printf("ERROR: Invalid PCB reference or fit after estimate\r\n");
+                    reject_pcb();
+                }
+                return true;
+            }
+            if(gcode->subcode == 6) {
+                if(!pcb_map || !review.pending || review.job != id || review.recovery != PcbReview::none) {
+                    gcode->stream->printf("PCB stale edit ignored\r\n");
+                    return true;
+                }
+                const int n = surface.nx * surface.ny;
+                const int i = gcode->get_int('I'), seq = gcode->get_int('R'), count = gcode->get_int('L');
+                char *end = nullptr;
+                // The reported reading is rounded to 0.0001 mm (half a unit of tolerance).
+                const float z = gcode->get_int('V', &end) / 10000.0F;
+                if(!end || (*end && *end != ' ' && *end != '\r' && *end != '\n') ||
+                   seq != review.edits + 1 || seq > count || count >= n ||
+                   (review.edits && count != review.edit_count) || i <= review.last_edit || i >= n ||
+                   !at_pcb_clearance() || !review.same_pose(THEROBOT) || !surface.valid_reference(pcb_spread) ||
+                   !std::isfinite(grid[i]) || fabsf(grid[i] - z) > 0.100051F) {
+                    gcode->stream->printf("ERROR: Invalid PCB edit or hold position\r\n");
+                    reject_pcb();
+                    return true;
+                }
+                grid[i] = z;
+                review.last_edit = i;
+                review.edits = seq;
+                review.edit_count = count;
+                if(seq == count) {
+                    if(surface.suspect(pcb_residual) >= 0) {
+                        gcode->stream->printf("ERROR: Edited PCB grid failed surface check\r\n");
+                        reject_pcb();
+                        return true;
+                    }
+                    THEROBOT->set_max_delta(surface.range());
+                }
+                gcode->stream->printf("PCB EDIT %d %d %d %d %.4f\r\n", id, seq, count, i, grid[i]);
+                return true;
+            }
+            if(gcode->subcode == 0 && id > 0 && id <= 999999 &&
+               THEKERNEL->factory_set->MachineModel == CARVERA && !THEKERNEL->pcb_review.job) {
+                gcode->stream->printf("PCB READY %d%s\r\n", id, gcode->get_int('R') == 2 ? " R2" : gcode->get_int('R') == 1 ? " R1" : "");
+            } else if(gcode->subcode == 1 && pcb_map && review.pending && review.job == id) {
+                if(!at_pcb_clearance() || !review.same_pose(THEROBOT) || !surface.valid_reference(pcb_spread) ||
+                   review.edits != review.edit_count || gcode->get_int('R') != review.edits ||
+                   !review.accept(id)) {
+                    gcode->stream->printf("ERROR: PCB approval position or reference invalid\r\n");
+                    reject_pcb();
+                    return true;
+                }
+                setAdjustFunction(true);
+                gcode->stream->printf("PCB APPROVED %d\r\n", id);
+            } else {
+                gcode->stream->printf("ERROR: PCB review unavailable or ID mismatch\r\n");
+            }
+            return true;
+        }
+        if(gcode->m == 495 && gcode->has_letter('Q')) {
+            setAdjustFunction(false);
+            reset_bed_level();
+            return true;
+        }
         if(gcode->m == 370 || gcode->m == 561) { // M370, M561: Clear bed
+            pcb_map = pcb_failed = false;
             // disable cartesian grid compensation only
             cartesian_grid_active = false;
             updateCompensationTransform();
@@ -712,8 +866,12 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
                 updateCompensationTransform();
 
             } else {
-                // M375: load the saved grid and enable compensation.
-                if(load_grid(gcode->stream)) {
+                if(pcb_failed) {
+                    gcode->stream->printf("ERROR: Saved grid blocked after PCB failure\n");
+                    return true;
+                }
+                pcb_map = false;
+                if (load_grid(gcode->stream)) {
                     cartesian_grid_active = true;
                     updateCompensationTransform();
                 }
@@ -887,6 +1045,7 @@ void CartGridStrategy::updateCompensationTransform()
 
 bool CartGridStrategy::findBed(float x, float y, float z)
 {
+    const bool strict = pcb_map && !cartesian_grid_active;
     if(!isnan(initial_height)) {
         zprobe->coordinated_move(NAN, NAN, initial_height, zprobe->getFastFeedrate()); // move Z only to initial_height
     }
@@ -894,7 +1053,10 @@ bool CartGridStrategy::findBed(float x, float y, float z)
 
     // find bed at 0,0 run at fast feed rate
     float mm;
-    if(!zprobe->run_probe_return(mm, zprobe->getFastFeedrate())) return false;
+    if(strict && (!pcb_map || THEKERNEL->is_halted() || THEKERNEL->is_aborted())) return false;
+    if(!zprobe->run_probe_return(mm, zprobe->getFastFeedrate(), -1, false, strict)) return false;
+
+    if(strict && (!pcb_map || zprobe->getProbeStatus() || THEKERNEL->is_halted() || THEKERNEL->is_aborted())) return false;
 
     // leave head probe_height above bed
     float dz = z - mm;
@@ -962,6 +1124,251 @@ bool CartGridStrategy::scan_bed(Gcode *gc)
     return true;
 }
 
+bool CartGridStrategy::pcb_cancelled() const
+{
+    return !pcb_map || THEKERNEL->is_halted() || THEKERNEL->is_aborted();
+}
+
+bool CartGridStrategy::pcb_ready() const
+{
+    return !pcb_cancelled() && THECONVEYOR->is_idle() && THEROBOT->is_homed_all_axes() && !THEROBOT->get_tool_not_calibrated()
+        && !THEKERNEL->get_laser_mode() && zprobe->pcb_ready()
+        && PcbReview::on_step(THEROBOT, Z_AXIS);
+}
+
+bool CartGridStrategy::at_pcb_clearance() const
+{
+    return pcb_ready()
+        && fabsf(THEROBOT->get_axis_position(Z_AXIS) - (scan_clearance_z + THEKERNEL->eeprom_data->TLO)) < 0.002F;
+}
+
+bool CartGridStrategy::can_resume_pcb() const
+{
+    const auto& review = THEKERNEL->pcb_review;
+    return !pcb_cancelled() && review.job && surface.can_resume(review.index, pcb_spread)
+        && (surface.cursor == surface.nx*surface.ny || review.missed)
+        && (review.recovery != PcbReview::point || at_pcb_clearance());
+}
+
+// G53 targets are serialized to three decimals. After a trigger Robot
+// replaces those coordinates with the actual whole-step positions.
+static bool pcb_at_xy(float x, float y)
+{
+    auto at = [](int axis, float target) {
+        const float position = THEROBOT->get_axis_position(axis);
+        const float scale = THEROBOT->actuators[axis]->get_steps_per_mm();
+        return PcbReview::on_step(THEROBOT, axis)
+            && (fabsf(position - target) <= 0.00055F || roundf(position * scale) == roundf(target * scale));
+    };
+    return at(X_AXIS, x) && at(Y_AXIS, y);
+}
+
+bool CartGridStrategy::measure_pcb(StreamOutput *stream, int index, const char *stage, float& value)
+{
+    const float x = x_start + surface.dx*(index%surface.nx), y = y_start + surface.dy*(index/surface.nx);
+    const float tx = x - X_PROBE_OFFSET_FROM_EXTRUDER, ty = y - Y_PROBE_OFFSET_FROM_EXTRUDER;
+    auto& review = THEKERNEL->pcb_review;
+    auto failure = [&](const char *reason) {
+        stream->printf("PCB guard %s target %.5f %.5f %.5f axis %.5f %.5f %.5f motor %.5f %.5f %.5f pin %d\n",
+            reason, tx, ty, scan_clearance_z + THEKERNEL->eeprom_data->TLO,
+            THEROBOT->get_axis_position(X_AXIS), THEROBOT->get_axis_position(Y_AXIS), THEROBOT->get_axis_position(Z_AXIS),
+            THEROBOT->actuators[X_AXIS]->get_current_position(), THEROBOT->actuators[Y_AXIS]->get_current_position(),
+            THEROBOT->actuators[Z_AXIS]->get_current_position(), zprobe->getProbeStatus());
+        return reason;
+    };
+    if(!at_pcb_clearance()) {
+        failure("before XY move");
+        return false;
+    }
+    zprobe->coordinated_move(tx, ty, NAN, zprobe->getFastFeedrate()*4);
+    if(!at_pcb_clearance() || !pcb_at_xy(tx, ty)) {
+        failure("before descent");
+        return false;
+    }
+    const uint32_t sx = THEROBOT->actuators[X_AXIS]->get_current_step();
+    const uint32_t sy = THEROBOT->actuators[Y_AXIS]->get_current_step();
+    const uint32_t sz = THEROBOT->actuators[Z_AXIS]->get_current_step();
+    auto same_xy = [&]() {
+        return THEROBOT->actuators[X_AXIS]->get_current_step() == sx && PcbReview::on_step(THEROBOT, X_AXIS)
+            && THEROBOT->actuators[Y_AXIS]->get_current_step() == sy && PcbReview::on_step(THEROBOT, Y_AXIS);
+    };
+    auto in_position = [&]() {
+        return at_pcb_clearance() && same_xy() && THEROBOT->actuators[Z_AXIS]->get_current_step() == sz;
+    };
+    const float limit = fminf(scan_height + 1.0F, zprobe->getMaxZ());
+    if(!(limit > 0 && std::isfinite(limit))) return false;
+    bool disagreement = false;
+    const bool adaptive = review.adaptive && index > 0 && !strcmp(stage, "grid") && index != review.index;
+    bool ok = pcb::measure(pcb_spread, value, [&](float& z) -> const char * {
+        if(!in_position()) return failure("unsafe before touch");
+        const float start = THEROBOT->get_axis_position(Z_AXIS);
+        float travel = NAN;
+        const bool hit = zprobe->run_probe_return(travel, zprobe->getSlowFeedrate(), limit, false, true);
+        if(pcb_cancelled()) return "cancelled";
+        if(!hit) {
+            const float bottom = THEROBOT->get_axis_position(Z_AXIS);
+            stream->printf("PCB miss travel %.4f limit %.4f pin %d\n", travel, limit, zprobe->getProbeStatus());
+            if(!review.retry_misses || !review.job || index <= 0 || !surface.valid_reference(pcb_spread)
+               || !pcb_ready() || !same_xy() || !pcb::completed_descent(start, bottom, travel, limit))
+                return failure("unverified miss");
+            // Retrace only the completed Z stroke. Never retry a descent here.
+            zprobe->coordinated_move(NAN, NAN, start, zprobe->getSlowFeedrate());
+        } else {
+            z = scan_height - travel;
+        }
+        if(!same_xy()) return failure("XY changed");
+        if(!PcbReview::on_step(THEROBOT, Z_AXIS) || THEROBOT->actuators[Z_AXIS]->get_current_step() != sz)
+            return failure("Z return failed");
+        if(zprobe->getProbeStatus()) return failure("probe not released");
+        if(!in_position()) return failure("clearance or setup invalid");
+        if(hit) return nullptr;
+        missed_index = index;
+        return "missed trigger";
+    }, [&](const pcb::Samples& set, int retry, const char *reason) {
+        pcb_retries += retry;
+        disagreement = retry && std::isfinite(set.spread) && set.spread > pcb_spread;
+        stream->printf("PCB %s X%.3f Y%.3f raw %.4f %.4f %.4f median %.4f spread %.4f retry %d %s\n",
+                       stage, x, y, set.raw[0], set.raw[1], set.raw[2], set.median, set.spread, retry, reason);
+    }, adaptive ? surface.expected_height(index) : NAN);
+    if(!ok && disagreement && index > 0 && review.recoverable && in_position()) {
+        value = NAN;
+        return true;
+    }
+    return ok;
+}
+
+bool CartGridStrategy::hold_miss(StreamOutput *stream, int id)
+{
+    auto& review = THEKERNEL->pcb_review;
+    const int i = missed_index;
+    if(!review.retry_misses || !id || review.job != id || !at_pcb_clearance()
+       || !surface.can_resume(i, pcb_spread)) return false;
+    grid[i] = NAN;
+    review.flag(i);
+    review.missed = true;
+    review.save_pose(THEROBOT);
+    stream->printf("PCB MISS %d %d %u %.3f %.3f %d\r\n", id, i, review.revision,
+                   x_start + surface.dx*(i%surface.nx), y_start + surface.dy*(i/surface.nx), surface.cursor);
+    return true;
+}
+
+bool CartGridStrategy::probe_pcb(StreamOutput *stream, float height, int id)
+{
+    const int nx = current_grid_x_size, ny = current_grid_y_size;
+    if(pcb_cancelled() || !findBed(x_start, y_start, height) || pcb_cancelled() || zprobe->getProbeStatus()) {
+        stream->printf("PCB X%.3f Y%.3f fast find or release failed\n", x_start, y_start);
+        return false;
+    }
+    pcb_retries = 0;
+    scan_height = height;
+    // Preserve the physical clearance across T0 removal and recalibration.
+    scan_clearance_z = THEROBOT->get_axis_position(Z_AXIS) - THEKERNEL->eeprom_data->TLO;
+    surface = pcb::Surface{grid, nx, ny, x_size/(nx-1), y_size/(ny-1)};
+    missed_index = -1;
+    return run_grid(stream, id, false);
+}
+
+bool CartGridStrategy::run_grid(StreamOutput *stream, int id, bool resume)
+{
+    auto measure = [&](int i, const char *stage, float& z) {
+        return measure_pcb(stream, i, stage, z);
+    };
+    auto flag = [&](int i, float fit) {
+        stream->printf("PCB suspect X%.3f Y%.3f offset %.4f fit %.4f\n",
+                       x_start + surface.dx*(i%surface.nx), y_start + surface.dy*(i/surface.nx), grid[i], fit);
+    };
+    if(resume && !surface.verify_reference(pcb_spread, measure)) return false;
+    const char *error = resume ? surface.continue_scan(pcb_spread, pcb_residual, measure, flag)
+                               : surface.scan(pcb_spread, pcb_residual, measure, flag);
+    if(missed_index > 0) return hold_miss(stream, id);
+    if(error && !(surface.unresolved > 0 && THEKERNEL->pcb_review.recoverable)) {
+        stream->printf("PCB rejected: %s\n", error);
+        return false;
+    }
+    return finish_pcb(stream, id);
+}
+
+void CartGridStrategy::retry_pcb()
+{
+    auto& review = THEKERNEL->pcb_review;
+    auto *stream = THEKERNEL->streams;
+    const int id = review.job;
+    const float clearance = scan_clearance_z + THEKERNEL->eeprom_data->TLO;
+    const float start_z = THEROBOT->get_axis_position(Z_AXIS);
+    if(review.recovery != PcbReview::checking || !can_resume_pcb() || !pcb_ready() || !review.same_pose(THEROBOT) ||
+       !std::isfinite(clearance) || !(start_z >= clearance || at_pcb_clearance()) || THEKERNEL->get_atc_state() != ATC_NONE) {
+        stream->printf("ERROR: PCB retry requires calibrated T0 and unchanged setup\r\n");
+        reject_pcb();
+        return;
+    }
+    // The ATC returns to the saved XY at machine clearance. Descend only
+    // at the reference and compare against the original slow measurement.
+    const bool saved = THEROBOT->disable_segmentation;
+    THEROBOT->disable_segmentation = true;
+    zprobe->coordinated_move(x_start - X_PROBE_OFFSET_FROM_EXTRUDER, y_start - Y_PROBE_OFFSET_FROM_EXTRUDER,
+                             NAN, zprobe->getFastFeedrate()*4);
+    auto reference_xy = [&]() {
+        return pcb_at_xy(x_start - X_PROBE_OFFSET_FROM_EXTRUDER, y_start - Y_PROBE_OFFSET_FROM_EXTRUDER);
+    };
+    bool at_reference = pcb_ready() && reference_xy() && THEROBOT->get_axis_position(Z_AXIS) == start_z;
+    if(at_reference) zprobe->coordinated_move(NAN, NAN, clearance, zprobe->getFastFeedrate());
+    bool ok = at_reference && at_pcb_clearance() && reference_xy();
+    if(ok && review.missed) ++pcb_retries;
+    missed_index = -1;
+    if(ok && surface.cursor < surface.nx*surface.ny) {
+        ok = review.missed && surface.point_index() == review.index && run_grid(stream, id, true);
+    } else if(ok) {
+        ok = surface.retry(review.index, pcb_spread, pcb_residual, [&](int i, const char *stage, float& z) {
+            return measure_pcb(stream, i, stage, z);
+        });
+        ok = missed_index > 0 ? hold_miss(stream, id) : ok && finish_pcb(stream, id);
+    }
+    THEROBOT->disable_segmentation = saved;
+    if(!ok) {
+        stream->printf("ERROR: PCB retry failed or reference changed. Start a fresh scan.\r\n");
+        reject_pcb();
+    }
+}
+
+bool CartGridStrategy::finish_pcb(StreamOutput *stream, int id)
+{
+    if(!at_pcb_clearance() || surface.cursor != surface.nx*surface.ny || !surface.valid_reference(pcb_spread)
+       || !std::isfinite(surface.end) || fabsf(surface.end - surface.reference) > pcb_spread + 0.000001F) return false;
+    auto& review = THEKERNEL->pcb_review;
+    const int nx = surface.nx, ny = surface.ny;
+    const int i = surface.suspect(pcb_residual);
+    if(i >= 0) {
+        if(!i || !review.recoverable || review.job != id) return false;
+        if(!at_pcb_clearance()) return false;
+        review.flag(i);
+        review.missed = false;
+        review.save_pose(THEROBOT);
+        float z = surface.estimate(i, pcb_spread);
+        if(z == grid[i]) z = NAN;
+        stream->printf("PCB REPAIR %d %d %u %.3f %.3f %.4f %.4f %.4f\r\n",
+                       id, i, review.revision, x_start + surface.dx*(i%nx), y_start + surface.dy*(i/nx),
+                       surface.reference, grid[i], z);
+        return true;
+    }
+    review.recovery = PcbReview::none;
+    print_bed_level(stream);
+    if(pcb_cancelled()) return false;
+    THEROBOT->set_max_delta(surface.range());
+    if(THEKERNEL->pcb_review.job) {
+        if(!review.request(id)) return false;
+        review.save_pose(THEROBOT);
+        for(int i = 0; i < nx*ny; ++i) {
+            stream->printf("PCB POINT %d %d %.4f\r\n", id, i, grid[i]);
+        }
+        stream->printf("PCB EDITABLE %d 1 %.4f %.4f %.4f %.4f\r\n", id, x_start, y_start, surface.dx, surface.dy);
+        stream->printf("PCB REVIEW %d %d %d %.4f %.4f %d %d\r\n", id, nx, ny,
+                       surface.reference, surface.end, pcb_retries, surface.rechecks);
+    } else {
+        setAdjustFunction(true);
+    }
+    return true;
+}
+
 bool CartGridStrategy::doProbe(Gcode *gc)
 {
     bool use_wcs= false;
@@ -1013,6 +1420,22 @@ bool CartGridStrategy::doProbe(Gcode *gc)
     cartesian_grid_active = false;
     updateCompensationTransform();
     reset_bed_level();
+
+    if(gc->has_letter('Q')) {
+        float nx = gc->has_letter('I') ? gc->get_value('I') : configured_grid_x_size;
+        float ny = gc->has_letter('J') ? gc->get_value('J') : configured_grid_y_size;
+        float h = gc->has_letter('H') ? gc->get_value('H') : zprobe->getProbeHeight();
+        if(!(nx >= 3 && nx <= configured_grid_x_size && nx == floorf(nx) &&
+             ny >= 3 && ny <= configured_grid_y_size && ny == floorf(ny) && h > 0 &&
+             std::isfinite(h) && std::isfinite(x_start) && std::isfinite(y_start) &&
+             std::isfinite(x_size) && std::isfinite(y_size))) {
+            gc->stream->printf("Invalid PCB area, clearance or grid dimensions (minimum 3x3)\n");
+            return false;
+        }
+        current_grid_x_size = nx;
+        current_grid_y_size = ny;
+        return probe_pcb(gc->stream, h, gc->get_int('Q'));
+    }
 
     if(gc->has_letter('I')) current_grid_x_size = gc->get_value('I'); // override default grid x size
     if(gc->has_letter('J')) current_grid_y_size = gc->get_value('J'); // override default grid y size
