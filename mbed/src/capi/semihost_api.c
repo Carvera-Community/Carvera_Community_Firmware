@@ -110,10 +110,13 @@ int semihost_rename(const char *old_name, const char *new_name) {
 }
 #endif
 
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wmaybe-uninitialized" /* Shady but in upstream mbed */
 int semihost_exit(void) {
     uint32_t args[4];
     return __semihost(SYS_EXIT, args);
 }
+#pragma GCC diagnostic pop
 
 int semihost_uid(char *uid) {
     uint32_t args[2];
@@ -153,4 +156,3 @@ int semihost_disabledebug(void) {
 }
 
 #endif
-
