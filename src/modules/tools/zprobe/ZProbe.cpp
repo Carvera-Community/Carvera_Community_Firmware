@@ -2088,6 +2088,10 @@ void ZProbe::probe_axisangle(bool probe_a_axis, bool probe_with_offset) //M465
                 return;
             }
 
+            //save the second position to return to after the touch
+            THEROBOT->get_current_machine_position(mpos);
+            if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
+
             //probe along y axis to find second point
             if (!fast_slow_probe_sequence(Y_AXIS, POS)) return;
             THECONVEYOR->wait_for_idle();
@@ -2100,7 +2104,7 @@ void ZProbe::probe_axisangle(bool probe_a_axis, bool probe_with_offset) //M465
             }
 
             //return to x axis probe position 2
-            coordinated_move(out_coords.origin_x + param.x_rotated_x, out_coords.origin_y + param.x_rotated_y, NAN, param.rapid_rate );
+            coordinated_move(mpos[0], mpos[1], NAN, param.rapid_rate );
             THECONVEYOR->wait_for_idle();
             //return to center position
             coordinated_move(out_coords.origin_x, out_coords.origin_y, NAN, param.rapid_rate );
@@ -2137,6 +2141,10 @@ void ZProbe::probe_axisangle(bool probe_a_axis, bool probe_with_offset) //M465
                 return;
             }
 
+            //save the second position to return to after the touch
+            THEROBOT->get_current_machine_position(mpos);
+            if(THEROBOT->compensationTransform) THEROBOT->compensationTransform(mpos, true, false); // get inverse compensation transform
+
             //probe along y axis to find second point
             if (!fast_slow_probe_sequence(X_AXIS, POS)) return;
             THECONVEYOR->wait_for_idle();
@@ -2149,7 +2157,7 @@ void ZProbe::probe_axisangle(bool probe_a_axis, bool probe_with_offset) //M465
             }
 
             //return to y axis probe position 2
-            coordinated_move(out_coords.origin_x + param.y_rotated_x, out_coords.origin_y + param.y_rotated_y, NAN, param.rapid_rate );
+            coordinated_move(mpos[0], mpos[1], NAN, param.rapid_rate );
             THECONVEYOR->wait_for_idle();
             //return to center position
             coordinated_move(out_coords.origin_x, out_coords.origin_y, NAN, param.rapid_rate );

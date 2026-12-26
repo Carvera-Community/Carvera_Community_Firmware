@@ -10,6 +10,7 @@
 - Enhancement: Feedhold now is near instant
 - Fixed: Fixed a bug that would lead to inconsistent positions after a powercycle and homing when using flex comp
 - Fixed: M480 commands (Makera probing routines) should now work
+- Fixed: M465 moved to the wrong position after the second touch when the active WCS was rotated, which could crash the probe
 
 [2.3.1c]
 - Fixed: Z1 and Z1 Pro power fan now follows the psu temperature. Previously it stayed off unless turned on manually.
