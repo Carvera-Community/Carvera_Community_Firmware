@@ -28,13 +28,21 @@ class SerialConsole2 : public Module {
         void on_module_loaded();
         void on_serial_char_received();
         void on_main_loop(void * argument);
+        void on_idle(void *argument);
+        void on_second_tick(void *argument);
         void on_get_public_data(void *argument);
         void on_set_public_data(void *argument);
         void on_gcode_received(void *argument);
 
         float wp_voltage;
         float min_voltage;
-        float max_voltage;        
+        float max_voltage;
+        float min_probe_voltage;
+        uint32_t max_voltage_age_sec;
+        uint32_t wp_voltage_age_sec;
+        bool has_wp_voltage;
+        bool wp_debug_log;
+        uint8_t boot_ticks;
         bool firstrun;
 
         bool has_char(char letter);

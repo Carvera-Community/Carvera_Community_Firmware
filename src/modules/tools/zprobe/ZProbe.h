@@ -107,6 +107,7 @@ public:
     void on_idle(void *argument);
 
     bool check_last_probe_ok();
+    bool check_wp_probe_ready(StreamOutput *stream);
     bool run_probe(float& mm, float feedrate, float max_dist= -1, bool reverse= false);
     bool run_probe_return(float& mm, float feedrate, float max_dist= -1, bool reverse= false);
     bool doProbeAt(float &mm, float x, float y);
