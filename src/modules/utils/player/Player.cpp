@@ -2575,10 +2575,19 @@ void Player::download_command( string parameters, StreamOutput *stream )
 
 	// diasble irq
     if (stream->type() == 0) {
+#if defined(SERIAL_RX_DMA)
+        if (communication_protocol == PROTOCOL_MAKERA) {
+            bufsz = 4096;
+        } else {
+            bufsz = 128;
+            is_stx = 0;
+        }
+#else
     	bufsz = 128;
         if (communication_protocol == PROTOCOL_SMOOTHIE) { 
             is_stx = 0;
         }
+#endif
     	set_serial_rx_irq(false);
     }
     THEKERNEL->set_uploading(true);
