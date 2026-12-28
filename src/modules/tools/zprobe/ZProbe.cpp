@@ -446,7 +446,6 @@ bool ZProbe::check_last_probe_ok(){
     return false;
 }
 
-// single probe in Z with custom feedrate
 bool ZProbe::check_wp_probe_ready(StreamOutput *stream)
 {
     struct tool_status tool;
@@ -504,6 +503,7 @@ bool ZProbe::check_wp_probe_ready(StreamOutput *stream)
     return true;
 }
 
+// single probe in Z with custom feedrate
 // returns boolean value indicating if probe was triggered
 bool ZProbe::run_probe(float& mm, float feedrate, float max_dist, bool reverse)
 {
