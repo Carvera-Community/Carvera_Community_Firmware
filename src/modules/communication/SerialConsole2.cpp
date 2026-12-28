@@ -58,7 +58,7 @@ void SerialConsole2::on_module_loaded() {
     this->min_voltage = THEKERNEL->config->value(wp_checksum, min_voltage_checksum)->as_number(3.6F);
     this->max_voltage = THEKERNEL->config->value(wp_checksum, max_voltage_checksum)->as_number(4.1F);
     this->min_probe_voltage = THEKERNEL->config->value(wp_checksum, min_probe_voltage_checksum)->as_number(3.5F);
-    this->max_voltage_age_sec = THEKERNEL->config->value(wp_checksum, max_voltage_age_sec_checksum)->as_number(300);
+    this->max_voltage_age_sec = THEKERNEL->config->value(wp_checksum, max_voltage_age_sec_checksum)->as_number(600);
     this->wp_debug_log = THEKERNEL->config->value(wp_checksum, wp_debug_log_checksum)->as_bool(false);
 
     // We only call the command dispatcher in the main loop, nowhere else
