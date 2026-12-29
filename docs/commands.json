@@ -4112,6 +4112,11 @@
       "type": "shell",
       "description": "List files in a directory on the SD card.",
       "parameters": {
+        "-a": {
+          "required": false,
+          "description": "Include dotfiles (except . and ..).",
+          "default": null
+        },
         "-s": {
           "required": false,
           "description": "Include file sizes.",
