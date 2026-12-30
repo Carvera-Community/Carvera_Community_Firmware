@@ -1570,7 +1570,7 @@
     },
     "M375.1": {
       "type": "mcode",
-      "description": "Print the current bed-leveling grid to the console.",
+      "description": "Print the leveling grid. A C1 PCB grid retained after a manual halt is for inspection only.",
       "parameters": {
         "S": {
           "required": false,
@@ -1621,7 +1621,7 @@
     },
     "M375.3": {
       "type": "mcode",
-      "description": "Set one point in the current in-memory autoleveling grid.",
+      "description": "Set one point in the in-memory grid. A PCB grid retained after a halt cannot be edited.",
       "parameters": {
         "I": {
           "required": true,
@@ -1643,7 +1643,7 @@
     },
     "M375.4": {
       "type": "mcode",
-      "description": "Validate and enable compensation with the current in-memory autoleveling grid.",
+      "description": "Validate and enable the in-memory grid. A PCB grid retained after a halt cannot be enabled.",
       "parameters": {}
     },
     "M375.5": {

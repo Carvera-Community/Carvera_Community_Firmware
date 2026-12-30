@@ -50,6 +50,8 @@ The Controller requests recovery support with M377 Q followed by a per-run ID an
 
 Standalone scans and older controllers without U1 retain the halt on unresolved readings. U1 retains spread recovery only. A rejected scan raises a probe halt. The halt handlers discard motion, automation scripts and file playback. After a failed PCB scan, saved grid loading is blocked until an explicit grid clear or a successful scan. A PCB job cannot use the last-job shortcut. Always scan again after moving or flipping stock.
 
+After a manual halt with a completed PCB map and no job running, M375.1 shows the retained heights for inspection. Compensation stays off after unlock. The retained map cannot be saved, edited or enabled. M370 clears it. Sleep, faults and job aborts discard the PCB map.
+
 ## Validation
 
 Run the host tests from the repository root.

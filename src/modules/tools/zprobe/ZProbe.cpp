@@ -546,7 +546,9 @@ void ZProbe::on_abort(void *)
 
 void ZProbe::on_halt(void *argument)
 {
-    if(argument == nullptr) on_abort(nullptr);
+    if(argument == nullptr && cart_grid) {
+        cart_grid->cancel_pcb(THEKERNEL->get_halt_reason() == MANUAL && !THEKERNEL->is_sleeping());
+    }
 }
 
 void ZProbe::on_gcode_received(void *argument)

@@ -11,6 +11,7 @@ grid = (tools / "zprobe/CartGridStrategy.cpp").read_text(encoding="utf8")
 probe = (tools / "zprobe/ZProbe.cpp").read_text(encoding="utf8")
 atc = (tools / "atc/ATCHandler.cpp").read_text(encoding="utf8")
 serial = (root / "src/modules/communication/SerialConsole2.cpp").read_text(encoding="utf8")
+player = (root / "src/modules/utils/player/Player.cpp").read_text(encoding="utf8")
 
 
 def section(source, start, end):
@@ -24,6 +25,13 @@ parts = {
     "probe": section(probe, "bool ZProbe::run_probe(", "bool ZProbe::doProbeAt"),
     "scan": section(grid, "bool CartGridStrategy::pcb_cancelled(", "bool CartGridStrategy::doProbe("),
     "cancel": section(grid, "void CartGridStrategy::cancel_pcb(", "bool CartGridStrategy::handleGcode"),
+    "halt": section(probe, "void ZProbe::on_abort(", "void ZProbe::on_gcode_received"),
+    "play": section(player, "if(THEKERNEL->pcb_review.job) THEKERNEL->pcb_review.start(0);", "char buf[130]"),
+    "grid": section(grid, "void CartGridStrategy::print_bed_level(", "// Flex compensation methods"),
+    "save": section(grid, "bool CartGridStrategy::can_save_grid(", "void CartGridStrategy::save_grid("),
+    "clear": section(grid, "if(gcode->m == 370 ||", "} else if(gcode->m == 374)") + "}",
+    "read": section(grid, "if(gcode->m == 375)", "} else if(gcode->m == 380)") + "}",
+    "ramp": section(grid, "bool CartGridStrategy::add_x_ramp(", "void CartGridStrategy::setAdjustFunction("),
     "dispatch": section(grid, "if(gcode->m == 377)", "if(gcode->m == 495"),
     "g32": section(grid, "if(!doProbe(gcode))", "if(!THEKERNEL->pcb_review.held()"),
     "mode": section(atc, "if(pcb_job) {\n                int mode", "if (gcode->has_letter('Q')"),
@@ -98,4 +106,30 @@ cap = [f"M377.6 Q653951 R{seq} L8 I{i} V1000" for seq, i in enumerate(points, 1)
 wire = replay("pads", *cap, approve + " R8")
 assert "PCB POINT 653951 12 0.1900" in wire
 assert wire.count("PCB EDIT ") == 8 and wire.index("PCB EDIT 653951 8 8 19 0.1000") < wire.index("PCB APPROVED")
+
+
+def readback(*actions):
+    output = replay("valid", *actions, "M375.1").split("@command")[-1]
+    rows = [line.split("|")[1].split() for line in output.splitlines() if "|" in line]
+    assert len(rows) == 5 and all(len(row) == 5 for row in rows)
+    return [z for row in reversed(rows) for z in row], "inspection only" in output
+
+
+playing = [first, second, edited, "play"]
+finished = [*playing, "finish"]
+values, inactive = readback(*finished)
+assert not inactive and "nan" not in values and values[1] == "0.0450" and values[15] == "0.0900"
+assert readback(*finished, "halt") == (values, True)
+assert readback(*finished, "halt", "M375.1", "halt", "M375") == (values, True)
+assert readback(*finished, "halt", "M375.3 I0 J0 Z1", "M375.4") == (values, True)
+short = replay("valid", *finished, "halt", "M375.1 S").split("@command")[-1]
+assert "inspection only" in short and "Cartesian grid: inactive" in short and "|" not in short
+for replacement in (["M376 X0 I0.001"], ["M375.2 X0 Y0 A5 B5 I2 J2",
+                    "M375.3 I0 J0 Z0", "M375.3 I0 J1 Z0", "M375.3 I1 J0 Z0", "M375.3 I1 J1 Z0", "M375.4"]):
+    output = replay("valid", *finished, "halt", *replacement, "M375.1").split("@command")[-1]
+    assert "Cartesian grid: active" in output and "inspection only" not in output and output.count("|") == 2
+for actions in (["halt"], [first, "halt"], [approve, "halt"], [*playing, "abort"], [*playing, "halt"],
+                [*finished, "sleep"], [*finished, "fault"], [*finished, "halt", "M370"],
+                [*finished, "halt", "M561"], [*finished, "halt", "abort"]):
+    assert readback(*actions) == (["nan"] * 25, False), actions
 print("C1 wire replay passed")

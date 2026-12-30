@@ -5,9 +5,11 @@
 #include <tuple>
 #include <string>
 #include <iostream>
+using std::isinf;
+using std::isnan;
 
 #define CHECK(v) do { if(!(v)) { fprintf(stderr, "failed line %d: %s\n", __LINE__, #v); exit(2); } } while(0)
-enum { X_AXIS, Y_AXIS, Z_AXIS, ATC_NONE, CARVERA, PROBE_FAIL, ON_HALT, NONE, zprobe_checksum, get_pcb_resume_checksum };
+enum { X_AXIS, Y_AXIS, Z_AXIS, ATC_NONE, CARVERA, PROBE_FAIL, MANUAL, ON_HALT, NONE, zprobe_checksum, get_pcb_resume_checksum };
 constexpr float X_PROBE_OFFSET_FROM_EXTRUDER = 0, Y_PROBE_OFFSET_FROM_EXTRUDER = 0;
 std::string scenario;
 struct StreamOutput {
@@ -18,8 +20,10 @@ struct Gcode {
     StreamOutput *stream = &output;
     int m = 377, subcode = 0;
     Gcode(std::string s, StreamOutput *out = &output) : line(s), stream(out) {
-        if(line.find("M377.") == 0) subcode = line[5] - '0';
+        if(line[0] == 'M') std::sscanf(line.c_str(), "M%d.%d", &m, &subcode);
     }
+    bool has_letter(char c) const { return line.find(c) != std::string::npos; }
+    float get_value(char c) const { return std::strtof(line.c_str() + line.find(c) + 1, nullptr); }
     int get_int(char c, char **end = nullptr) {
         auto i = line.find(c);
         if(i == std::string::npos) return 0;
@@ -33,15 +37,19 @@ struct Gcode {
 struct Kernel {
     PcbReview pcb_review;
     Kernel *eeprom_data = this, *factory_set = this;
+    Kernel *conveyor = this;
     float TLO = 0;
     int MachineModel = CARVERA, FuncSetting = 4;
-    bool halted = false;
+    bool halted = false, sleeping = false, playing_file = false;
+    int halt_reason = MANUAL;
     StreamOutput *streams = &output;
     bool is_halted() { return halted; }
     bool is_aborted() { return false; }
     bool get_laser_mode() { return false; }
     int get_atc_state() { return ATC_NONE; }
-    void set_halt_reason(int reason) { CHECK(reason == PROBE_FAIL); }
+    void set_halt_reason(int reason) { CHECK(reason == PROBE_FAIL); halt_reason = reason; }
+    int get_halt_reason() const { return halt_reason; }
+    bool is_sleeping() const { return sleeping; }
     void call_event(int, void *);
     void set_zprobing(bool) {}
     bool is_idle() const { return true; }
@@ -73,11 +81,18 @@ struct Robot {
         for(int i=0; i<3; ++i) axis[i] = motors[i].get_current_position();
     }
     void set_last_probe_position(std::tuple<int,int,float,int>) {}
-    void set_max_delta(float) {}
+    float max_delta = 0;
+    void set_max_delta(float delta) { max_delta = delta; }
+    float get_max_delta() const { return max_delta; }
+    float get_soft_endstop_min(int) const { return -400; }
+    float get_soft_endstop_max(int) const { return 0; }
 } robot, *THEROBOT = &robot;
 void safe_delay_ms(unsigned) {}
 int moves = 0, touches = 0;
 struct ZProbe {
+    struct CartGridStrategy *cart_grid;
+    void on_halt(void *);
+    void on_abort(void *);
     bool probing, calibrating, probe_detected, reverse_z = false;
     float dwell_before_probing = 0, max_z = 10, slow_feedrate = 2, fast_feedrate = 10, return_feedrate = 5;
     int debounce, cali_debounce;
@@ -95,14 +110,21 @@ struct ZProbe {
 #include "probe.inc"
 struct CartGridStrategy {
     ZProbe *zprobe = &probe;
-    float grid[25], x_start = -346.767F, y_start = -223.032F, x_size = 79.214F, y_size = 49.214F;
+    float storage[25], *grid = storage;
+    float x_start = -346.767F, y_start = -223.032F, x_size = 79.214F, y_size = 49.214F;
+    int configured_grid_x_size = 5, configured_grid_y_size = 5;
     int current_grid_x_size = 5, current_grid_y_size = 5, pcb_retries = 0, missed_index = -1;
     float scan_height, scan_clearance_z, pcb_spread = .020F, pcb_residual = .150F;
-    bool pcb_map = false, pcb_failed = false, enabled = false;
+    bool pcb_map = false, pcb_failed = false, cartesian_grid_active = false, human_readable = true;
+    bool enabled = false, pcb_readback_only = false;
     pcb::Surface surface{};
-    void reset_bed_level() { for(float& z : grid) z = NAN; }
-    void setAdjustFunction(bool b) { enabled = b; }
-    void print_bed_level(StreamOutput*) {}
+    void reset_bed_level();
+    bool can_save_grid() const;
+    void updateCompensationTransform() { enabled = cartesian_grid_active; }
+    void setAdjustFunction(bool b) { cartesian_grid_active = b; updateCompensationTransform(); }
+    void print_bed_level(StreamOutput*, bool = false);
+    bool add_x_ramp(float, float, StreamOutput*);
+    bool load_grid(StreamOutput*) { CHECK(false); return false; }
     bool findBed(float, float, float) { robot.move(2, -100); return true; }
     bool pcb_cancelled() const;
     bool pcb_ready() const;
@@ -113,7 +135,7 @@ struct CartGridStrategy {
     bool run_grid(StreamOutput*, int, bool);
     bool probe_pcb(StreamOutput*, float, int);
     bool finish_pcb(StreamOutput*, int);
-    void cancel_pcb();
+    void cancel_pcb(bool manual_halt = false);
     void reject_pcb();
     void retry_pcb();
     bool doProbe(Gcode *gc) { return probe_pcb(gc->stream, 5, gc->get_int('Q')); }
@@ -125,16 +147,27 @@ struct CartGridStrategy {
     }
     bool command(Gcode *gcode) {
         #include "dispatch.inc"
+        #include "clear.inc"
+        #include "read.inc"
         return false;
     }
 } cart;
+#include "grid.inc"
+#include "ramp.inc"
+#include "save.inc"
+#include "halt.inc"
 #include "cancel.inc"
 #include "scan.inc"
-void Kernel::call_event(int event, void *) {
+void Kernel::call_event(int event, void *argument) {
     CHECK(event == ON_HALT);
-    halted = true;
-    cart.cancel_pcb();
-    puts("Halt Happened at Line: 0,percent: 0, time: 322\nAborted by halt");
+    halted = argument == nullptr;
+    // Player handles the halt before ZProbe and aborts a file still playing.
+    if(halted && playing_file) {
+        playing_file = false;
+        probe.on_abort(nullptr);
+    }
+    probe.on_halt(argument);
+    if(halted && halt_reason == PROBE_FAIL) puts("Halt Happened at Line: 0,percent: 0, time: 322\nAborted by halt");
 }
 
 void Robot::delta_move(float *d, float, int) {
@@ -222,6 +255,7 @@ void mode(Gcode *gcode) {
 
 int main(int argc, char **argv) {
     CHECK(argc == 2);
+    probe.cart_grid = &cart;
     scenario = argv[1];
     if(scenario == "pads") {
         cart.x_start = -342.210F;
@@ -259,8 +293,30 @@ int main(int argc, char **argv) {
     std::string line;
     while(std::getline(std::cin, line)) {
         puts("@command");
+        if(line == "play") {
+            CHECK(review.approved && review.next(nullptr) == PcbReview::run && cart.enabled);
+            #include "play.inc"
+            kernel.playing_file = true;
+            CHECK(!review.job && cart.enabled);
+            continue;
+        }
+        if(line == "finish") {
+            CHECK(kernel.playing_file && cart.enabled);
+            kernel.playing_file = false;
+            continue;
+        }
+        if(line == "halt" || line == "sleep" || line == "fault") {
+            kernel.sleeping = line == "sleep";
+            if(line == "fault") kernel.set_halt_reason(PROBE_FAIL);
+            kernel.call_event(ON_HALT, nullptr);
+            CHECK(kernel.halted && !review.job && !cart.enabled && robot.max_delta == 0);
+            kernel.call_event(ON_HALT, &kernel);
+            CHECK(!kernel.halted && !cart.enabled);
+            continue;
+        }
         if(line == "abort") {
-            cart.cancel_pcb();
+            kernel.playing_file = false;
+            probe.on_abort(nullptr);
             CHECK(!review.job && std::isnan(cart.grid[0]));
             puts("Aborted by user");
             continue;
@@ -271,6 +327,14 @@ int main(int argc, char **argv) {
         if(scenario == "late-pin" && review.pending) probe.pin.active = true;
         if(scenario == "lost-docked-ref" && review.recovery == PcbReview::docked) cart.surface.reference = NAN;
         Gcode command(line);
+        if(command.m == 375 || command.m == 376 || command.m == 370 || command.m == 561) {
+            const bool active = cart.enabled;
+            CHECK(cart.command(&command));
+            CHECK(moves == before);
+            if(cart.pcb_readback_only) CHECK(!cart.can_save_grid() && !cart.enabled);
+            if(command.m == 375 && command.subcode == 1) CHECK(cart.enabled == active);
+            continue;
+        }
         cart.command(&command);
         if(command.subcode == 6) {
             CHECK(moves == before);
