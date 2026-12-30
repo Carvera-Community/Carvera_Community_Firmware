@@ -1493,7 +1493,7 @@
     },
     "M375.1": {
       "type": "mcode",
-      "description": "Print the current bed-leveling grid to the console.",
+      "description": "Print the leveling grid. A C1 PCB grid retained after a manual halt is for inspection only.",
       "parameters": {}
     },
     "M376": {

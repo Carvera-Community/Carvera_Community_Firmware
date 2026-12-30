@@ -273,13 +273,18 @@ bool CartGridStrategy::handleConfig()
     return true;
 }
 
+bool CartGridStrategy::can_save_grid() const
+{
+    return !isnan(grid[0]) && !pcb_readback_only && (!pcb_map || cartesian_grid_active);
+}
+
 void CartGridStrategy::save_grid(StreamOutput *stream)
 {
 #if defined(NO_SD_CARD)
     stream->printf("ERROR: File storage is not available on this machine\n");
     return;
 #else
-    if(isnan(grid[0]) || (pcb_map && !cartesian_grid_active)) {
+    if(!can_save_grid()) {
         stream->printf("error:No grid to save\n");
         return;
     }
@@ -446,14 +451,20 @@ bool CartGridStrategy::load_grid(StreamOutput *stream)
 #endif
 }
 
-void CartGridStrategy::cancel_pcb()
+void CartGridStrategy::cancel_pcb(bool manual_halt)
 {
-    if(!pcb_map && !THEKERNEL->pcb_review.job) return;
-    THEKERNEL->pcb_review.start(0);
+    auto& review = THEKERNEL->pcb_review;
+    if(!pcb_map && !review.job && !pcb_readback_only) return;
+    // A playing file also raises ON_ABORT. Only keep a validated surface
+    // for inspection when no setup, review or file abort is in progress.
+    pcb_readback_only = manual_halt && !review.job && !THEKERNEL->is_aborted()
+        && (pcb_readback_only || (pcb_map && cartesian_grid_active));
+    review.start(0);
     pcb_failed = true;
     pcb_map = false;
     setAdjustFunction(false);
-    reset_bed_level();
+    if(pcb_readback_only) THEROBOT->set_max_delta(0.0F);
+    else reset_bed_level();
 }
 
 void CartGridStrategy::reject_pcb()
@@ -495,6 +506,7 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
                     return true;
                 }
             } else {
+                if(pcb_readback_only) reset_bed_level();
                 pcb_map = false;
             }
 
@@ -705,6 +717,7 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
 
         } else if(gcode->m == 375) { // M375: load grid, M375.1 display grid
             if(gcode->subcode == 1) {
+                if(pcb_readback_only) gcode->stream->printf("PCB grid for inspection only. Compensation disabled after halt.\n");
                 print_bed_level(gcode->stream);
             } else {
                 if(pcb_failed || THEKERNEL->pcb_review.job) {
@@ -774,7 +787,7 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
             std::tie(x, y, z) = probe_offsets;
             gcode->stream->printf(";Probe offsets:\nM565 X%1.5f Y%1.5f Z%1.5f\n", x, y, z);
             if(save) {
-                if(!isnan(grid[0])) gcode->stream->printf(";Load saved grid\nM375\n");
+                if(can_save_grid()) gcode->stream->printf(";Load saved grid\nM375\n");
                 else if(gcode->m == 503) gcode->stream->printf(";WARNING No grid to save\n");
             }
             return true;
@@ -1511,9 +1524,9 @@ void CartGridStrategy::print_bed_level(StreamOutput *stream)
 
 }
 
-// Reset calibration results to zero.
 void CartGridStrategy::reset_bed_level()
 {
+    pcb_readback_only = false;
     for (int y = 0; y < current_grid_y_size; y++) {
         for (int x = 0; x < current_grid_x_size; x++) {
             grid[x + (current_grid_x_size * y)] = NAN;
