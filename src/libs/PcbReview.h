@@ -85,8 +85,13 @@ struct PcbReview {
         recovery = point;
     }
 
-    // Controller setup sends a clearance lift, optional margin, then leveling.
+    // The Controller selects the work coordinate system for each margin
+    // and for leveling. Never accept motion words on the same line.
     static bool setup_command(const char *line) {
+        if(std::strncmp(line, "G5", 2) == 0) {
+            if(line[2] >= '4' && line[2] <= '9' && !line[3]) return true;
+            return std::strncmp(line, "G59.", 4) == 0 && line[4] >= '1' && line[4] <= '3' && !line[5];
+        }
         if(std::strncmp(line, "M495 ", 5) == 0) {
             return std::strpbrk(line+5, "GMT") == nullptr &&
                    (std::strchr(line, 'Q') || (std::strchr(line, 'C') && std::strchr(line, 'D')));

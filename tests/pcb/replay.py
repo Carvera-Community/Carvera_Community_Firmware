@@ -67,6 +67,7 @@ approve = "M377.1 Q653951"
 for case in ("partial", "pin", "xy", "z", "miss-z", "pretrigger", "ref"):
     output = replay(case)
     assert "Aborted by halt" in output and "PCB MISS" not in output and "PCB REVIEW" not in output, case
+assert "PCB READY 653951 R2 W1" in replay("valid")
 assert "PCB REVIEW" in replay("valid")
 for case in ("drift", "lost-z", "lost-ref"):
     output = replay(case, retry)

@@ -721,7 +721,10 @@ bool CartGridStrategy::handleGcode(Gcode *gcode)
             }
             if(gcode->subcode == 0 && id > 0 && id <= 999999 &&
                THEKERNEL->factory_set->MachineModel == CARVERA && !THEKERNEL->pcb_review.job) {
-                gcode->stream->printf("PCB READY %d%s\r\n", id, gcode->get_int('R') == 2 ? " R2" : gcode->get_int('R') == 1 ? " R1" : "");
+                const int revision = gcode->get_int('R');
+                const bool wcs = revision == 2 && gcode->get_int('W') == 1;
+                gcode->stream->printf("PCB READY %d%s%s\r\n", id, revision == 2 ? " R2" : revision == 1 ? " R1" : "",
+                                      wcs ? " W1" : "");
             } else if(gcode->subcode == 1 && pcb_map && review.pending && review.job == id) {
                 if(!at_pcb_clearance() || !review.same_pose(THEROBOT) || !surface.valid_reference(pcb_spread) ||
                    review.edits != review.edit_count || gcode->get_int('R') != review.edits ||

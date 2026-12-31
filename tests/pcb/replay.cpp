@@ -263,10 +263,12 @@ int main(int argc, char **argv) {
         cart.x_size = 70.100F;
         cart.y_size = 40.100F;
     }
-    Gcode ready("M377 Q653951 R2"), setup("M495 X10.3928Y10.3928O5F5A79.2144B49.2144I5J5H5Q653951U3");
+    Gcode ready("M377 Q653951 R2 W1"), setup("M495 X10.3928Y10.3928O5F5A79.2144B49.2144I5J5H5Q653951U3");
     cart.command(&ready);
     puts("ok");
     review.start(653951);
+    CHECK(review.next("G55") == PcbReview::run);
+    CHECK(review.next(setup.line.c_str()) == PcbReview::run);
     mode(&setup);
     CHECK(review.adaptive && review.retry_misses);
     puts(setup.line.c_str());

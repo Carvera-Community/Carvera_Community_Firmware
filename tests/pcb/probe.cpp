@@ -218,12 +218,19 @@ static void playback()
     PcbReview review;
     assert(review.next(nullptr) == PcbReview::run);
     review.start(31);
+    for(const char *wcs : {"G54", "G55", "G56", "G57", "G58", "G59", "G59.1", "G59.2", "G59.3"}) {
+        assert(review.next(wcs) == PcbReview::run);
+    }
+    for(const char *cmd : {"G5", "G53", "G54.1", "G59.", "G59.4", "G59.12", "G54 X1", "G55G1Z-1", "G59.1 M3"}) {
+        assert(review.next(cmd) == PcbReview::reject);
+    }
     assert(review.next(nullptr) == PcbReview::reject);
     assert(review.next("M6T2") == PcbReview::reject);
     assert(review.next("G1 Z-0.1") == PcbReview::reject);
     assert(review.next("M495 X0Y0O0F0A79.214B49.214I9J6H5Q31") == PcbReview::run);
     assert(!review.accept(31) && !review.request(32));
     assert(review.request(31));
+    assert(review.next("G55") == PcbReview::hold);
     assert(review.next("M6T2") == PcbReview::hold);
     assert(review.next("G1 Z-0.1") == PcbReview::hold);
     assert(!review.accept(32) && review.next(nullptr) == PcbReview::hold);
