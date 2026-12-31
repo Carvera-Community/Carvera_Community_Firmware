@@ -9,7 +9,7 @@ BASE_REF=$(jq -r .pull_request.base.ref < "$GITHUB_EVENT_PATH")
 
 if [[ -z "$BASE_REF" ]]; then
   echo "Could not determine base ref from GITHUB_EVENT_PATH. Skipping check."
-  exit 0 
+  exit 0
 fi
 
 DIFF_RANGE="origin/$BASE_REF...HEAD"
