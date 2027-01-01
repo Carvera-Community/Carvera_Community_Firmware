@@ -63,8 +63,10 @@ SerialConsole::SerialConsole( PinName tx_pin, PinName rx_pin, int baud_rate )
     this->temp_baud_rate = 0;
     this->last_activity_ms = 0;
     this->makera_rx_overflow = false;
+    this->makera_hold_reject = false;
     this->command_waiting = false;
     this->makera_frame_decoder.reset();
+    this->makera_control_extractor.reset();
     makera_rx_bytes.tail = makera_rx_bytes.head;
     this->reset_file_parser();
 #if defined(SERIAL_RX_DMA)
@@ -150,12 +152,14 @@ void SerialConsole::on_serial_char_received() {
 		}
 
         if (communication_protocol == PROTOCOL_MAKERA) {
-            const int next = makera_rx_bytes.next_block_index(makera_rx_bytes.head);
-            if (next == makera_rx_bytes.tail) {
-                makera_rx_overflow = true;
-            } else {
-                makera_rx_bytes.push_back(received);
+            if (THEKERNEL->is_uploading()) {
+                push_makera_rx_byte(static_cast<uint8_t>(received));
+                continue;
             }
+            makera_control_extractor.feed(
+                static_cast<uint8_t>(received),
+                [this](uint8_t b) { push_makera_rx_byte(b); },
+                [this](uint8_t ctrl) { handle_makera_control_byte(ctrl); });
             continue;
         }
 		
@@ -244,8 +248,19 @@ void SerialConsole::on_idle(void * argument)
     }
 #endif
 
+    if (makera_hold_reject) {
+        makera_hold_reject = false;
+        PacketMessage(PTYPE_NORMAL_INFO, "ERROR: Machine is in Hold\r\n", 0);
+    }
+
     if (makera_rx_overflow) {
         makera_rx_overflow = false;
+        makera_frame_decoder.reset();
+        makera_control_extractor.reset();
+        if (THEKERNEL->get_feed_hold()) {
+            makera_rx_bytes.tail = makera_rx_bytes.head;
+            command_waiting = false;
+        }
         PacketMessage(PTYPE_NORMAL_INFO, "ERROR: serial receive buffer full\r\n", 0);
     }
 
@@ -275,6 +290,13 @@ void SerialConsole::on_idle(void * argument)
 
     if (halt_flag) {
         halt_flag= false;
+        command_waiting = false;
+        makera_hold_reject = false;
+        makera_rx_overflow = false;
+        makera_rx_bytes.tail = makera_rx_bytes.head;
+        makera_frame_decoder.reset();
+        makera_control_extractor.reset();
+        THEKERNEL->set_feed_hold(false);
         THEKERNEL->set_halt_reason(MANUAL);
         
         if (communication_protocol == PROTOCOL_MAKERA) {
@@ -437,6 +459,10 @@ void SerialConsole::process_makera_byte(uint8_t received)
             if (packet.type == PTYPE_FILE_START) makera_file_cancel = true;
             return;
         }
+        if (THEKERNEL->get_feed_hold() && !THEKERNEL->is_halted()) {
+            makera_hold_reject = true;
+            return;
+        }
         command_waiting = true;
 #if defined(STREAMED_JOB_PLAYBACK)
     } else if (packet.type >= PTYPE_PLAY_VIEW && packet.type <= PTYPE_GOTO_LINES) {
@@ -512,6 +538,8 @@ int SerialConsole::check_file_packet(char **buf)
 
 void SerialConsole::reset()
 {
+    makera_control_extractor.reset();
+    makera_hold_reject = false;
     reset_file_parser();
 }
 
@@ -524,9 +552,11 @@ void SerialConsole::on_protocol_changed()
     diagnose_flag = false;
     makera_file_cancel = false;
     makera_rx_overflow = false;
+    makera_hold_reject = false;
     command_waiting = false;
     makera_rx_bytes.tail = makera_rx_bytes.head;
     makera_frame_decoder.reset();
+    makera_control_extractor.reset();
     reset_file_parser();
 }
 
@@ -572,9 +602,12 @@ bool SerialConsole::handle_rx_error()
     rx_lookahead = -1;
     makera_rx_bytes.tail = makera_rx_bytes.head;
     makera_rx_overflow = false;
+    makera_hold_reject = false;
+    command_waiting = false;
     buffer.tail = buffer.head;
     previous_char = 0;
     makera_frame_decoder.reset();
+    makera_control_extractor.reset();
     reset_file_parser();
     THEKERNEL->streams->printf("ERROR: UART receive error or overflow; buffered input discarded\n");
     return true;
@@ -589,6 +622,26 @@ int SerialConsole::read_byte()
 #else
     return this->serial->readable() ? this->serial->getc() : -1;
 #endif
+}
+
+void SerialConsole::push_makera_rx_byte(uint8_t byte)
+{
+    const int next = makera_rx_bytes.next_block_index(makera_rx_bytes.head);
+    if (next == makera_rx_bytes.tail) {
+        makera_rx_overflow = true;
+    } else {
+        makera_rx_bytes.push_back(static_cast<char>(byte));
+    }
+}
+
+void SerialConsole::handle_makera_control_byte(uint8_t ctrl)
+{
+    switch (makera::handle_control(ctrl)) {
+        case makera::ControlAction::query: query_flag = true; break;
+        case makera::ControlAction::diagnose: diagnose_flag = true; break;
+        case makera::ControlAction::halt: halt_flag = true; break;
+        default: break;
+    }
 }
 
 // Does the queue have a given char ?

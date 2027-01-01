@@ -16,6 +16,7 @@
 using std::string;
 #include "libs/RingBuffer.h"
 #include "libs/StreamOutput.h"
+#include "libs/MakeraControl.h"
 #include "libs/MakeraFrame.h"
 
 
@@ -58,6 +59,7 @@ class SerialConsole : public Module, public StreamOutput {
         int temp_baud_rate;                       // non-zero = temporary baud active
         uint32_t last_activity_ms;                // for 15s timeout revert
         makera::FrameDecoder makera_frame_decoder;
+        makera::ControlFrameExtractor makera_control_extractor;
 #if defined(SERIAL_RX_DMA)
         bool rx_dispatch_enabled;
         int rx_lookahead;
@@ -77,6 +79,8 @@ class SerialConsole : public Module, public StreamOutput {
         uint8_t file_footer[2];
 
         void process_makera_byte(uint8_t received);
+        void push_makera_rx_byte(uint8_t byte);
+        void handle_makera_control_byte(uint8_t ctrl);
         void reset_file_parser();
         int check_file_packet(char **buf);
         struct {
@@ -87,6 +91,7 @@ class SerialConsole : public Module, public StreamOutput {
         };
         volatile bool makera_file_cancel;
         volatile bool makera_rx_overflow;
+        volatile bool makera_hold_reject;
 };
 
 #endif
