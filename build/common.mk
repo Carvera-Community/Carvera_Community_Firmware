@@ -73,6 +73,7 @@ MACHINE ?= carvera
 ifeq "$(MACHINE)" "carvera"
 OUTDIR = ../$(DEVICE)
 DEFINES += -DMACHINE_FAMILY_CARVERA
+SERIAL_RX_DMA ?= 1
 else ifeq "$(MACHINE)" "z1"
 OUTDIR = ../$(DEVICE)-z1
 DEFINES += -DMACHINE_FAMILY_Z1
