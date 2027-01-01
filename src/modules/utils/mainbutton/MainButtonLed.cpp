@@ -23,8 +23,8 @@ inline void write_basepri(uint32_t value) { __asm volatile("msr basepri, %0" : :
 #define LED_NOP32 LED_NOP16 LED_NOP16
 #define LED_NOP64 LED_NOP32 LED_NOP32
 #define LED_HIGH_ONE LED_NOP64 LED_NOP16
-#define LED_HIGH_ZERO LED_NOP32
-#define LED_LOW LED_NOP64 LED_NOP4 LED_NOP2
+#define LED_HIGH_ZERO LED_NOP16
+#define LED_LOW LED_NOP64 LED_NOP4 LED_NOP2 
 
 __attribute__((always_inline)) inline void write_bit(LPC_GPIO_TypeDef* port, uint32_t pin_mask, bool one) {
 #if defined(MACHINE_FAMILY_Z1)
