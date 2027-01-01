@@ -328,6 +328,11 @@ void WifiProvider::receive_wifi_data() {
 				continue;
 			}
 
+			if (THEKERNEL->get_feed_hold() && !THEKERNEL->is_halted()) {
+				PacketMessage(PTYPE_NORMAL_INFO, "ERROR: Machine is in Hold\r\n", 0);
+				continue;
+			}
+
 			command_waiting = true;
 			if (packet.type == PTYPE_FILE_START) return;
 		}
@@ -534,6 +539,11 @@ void WifiProvider::on_idle(void *argument)
  {
 	if (THEKERNEL->is_uploading()) return;
 
+	if (command_waiting && THEKERNEL->get_feed_hold() && !THEKERNEL->is_halted() && !THEKERNEL->is_dispatching_console_line()) {
+		command_waiting = false;
+		PacketMessage(PTYPE_NORMAL_INFO, "ERROR: Machine is in Hold\r\n", 0);
+	}
+
 	// FILE_START leaves the following file data for Player::gets().
 	if (!command_waiting && (has_data_flag || M8266WIFI_SPI_Has_DataReceived())) {
 		has_data_flag = false;
@@ -567,6 +577,9 @@ void WifiProvider::on_idle(void *argument)
 
     if (halt_flag) {
         halt_flag = false;
+        command_waiting = false;
+        makera_frame_decoder.reset();
+        THEKERNEL->set_feed_hold(false);
         THEKERNEL->set_halt_reason(MANUAL);
         THEKERNEL->call_event(ON_HALT, nullptr);
 

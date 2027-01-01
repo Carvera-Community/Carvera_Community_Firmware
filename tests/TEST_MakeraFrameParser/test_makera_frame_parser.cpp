@@ -265,6 +265,95 @@ int main() {
     CHECK(!makera::is_diagnostic_request(reinterpret_cast<const uint8_t *>(other), sizeof(other) - 1));
   }
 
+  {
+    TEST("ControlFrameExtractor extracts valid PTYPE_CTRL_SINGLE frames out-of-band");
+    const std::vector<uint8_t> ctrls{'?', '*', '!', '~', 0x18, 0x19, 0x1A};
+    for (uint8_t ctrl : ctrls) {
+      makera::ControlFrameExtractor extractor;
+      std::vector<uint8_t> emitted;
+      std::vector<uint8_t> extracted;
+      for (uint8_t byte : make_frame(0xA1, std::vector<uint8_t>{ctrl})) {
+        extractor.feed(
+            byte,
+            [&](uint8_t e) { emitted.push_back(e); },
+            [&](uint8_t c) { extracted.push_back(c); });
+      }
+      CHECK(emitted.empty());
+      CHECK(extracted.size() == 1 && extracted[0] == ctrl);
+    }
+  }
+
+  {
+    TEST("ControlFrameExtractor forwards non-control frames unchanged");
+    makera::ControlFrameExtractor extractor;
+    std::vector<uint8_t> emitted;
+    std::vector<uint8_t> extracted;
+    const std::vector<uint8_t> multi = make_frame(0xA2, "ls");
+    const std::vector<uint8_t> halt = make_frame(0xA1, std::vector<uint8_t>{0x18});
+    const std::vector<uint8_t> multi1 = make_frame(0xA2, "?");
+    std::vector<uint8_t> stream;
+    stream.insert(stream.end(), multi.begin(), multi.end());
+    stream.insert(stream.end(), halt.begin(), halt.end());
+    stream.insert(stream.end(), multi1.begin(), multi1.end());
+    for (uint8_t byte : stream) {
+      extractor.feed(
+          byte,
+          [&](uint8_t e) { emitted.push_back(e); },
+          [&](uint8_t c) { extracted.push_back(c); });
+    }
+    std::vector<uint8_t> expected;
+    expected.insert(expected.end(), multi.begin(), multi.end());
+    expected.insert(expected.end(), multi1.begin(), multi1.end());
+    CHECK(emitted == expected);
+    CHECK(extracted.size() == 1 && extracted[0] == 0x18);
+  }
+
+  {
+    TEST("ControlFrameExtractor recovers from corrupt CRC, truncated prefix, and bad footer");
+    makera::ControlFrameExtractor extractor;
+    std::vector<uint8_t> emitted;
+    std::vector<uint8_t> extracted;
+    std::vector<uint8_t> bad_crc = make_frame(0xA1, std::vector<uint8_t>{'?'});
+    bad_crc[6] ^= 0xFF;
+    const std::vector<uint8_t> prefix{0x86, 0x68, 0x00, 0x04, 0xA1};
+    const std::vector<uint8_t> good_halt = make_frame(0xA1, std::vector<uint8_t>{0x18});
+    std::vector<uint8_t> bad_footer = make_frame(0xA1, std::vector<uint8_t>{'!'});
+    bad_footer[9] = 0xAB;
+    std::vector<uint8_t> stream;
+    stream.insert(stream.end(), bad_crc.begin(), bad_crc.end());
+    stream.insert(stream.end(), prefix.begin(), prefix.end());
+    stream.insert(stream.end(), good_halt.begin(), good_halt.end());
+    stream.insert(stream.end(), bad_footer.begin(), bad_footer.end());
+    for (uint8_t byte : stream) {
+      extractor.feed(
+          byte,
+          [&](uint8_t e) { emitted.push_back(e); },
+          [&](uint8_t c) { extracted.push_back(c); });
+    }
+    std::vector<uint8_t> expected;
+    expected.insert(expected.end(), bad_crc.begin(), bad_crc.end());
+    expected.insert(expected.end(), prefix.begin(), prefix.end());
+    expected.insert(expected.end(), bad_footer.begin(), bad_footer.end());
+    CHECK(emitted == expected);
+    CHECK(extracted.size() == 1 && extracted[0] == 0x18);
+  }
+
+  {
+    TEST("ControlFrameExtractor passes unknown control bytes through untouched");
+    makera::ControlFrameExtractor extractor;
+    std::vector<uint8_t> emitted;
+    std::vector<uint8_t> extracted;
+    const std::vector<uint8_t> unknown = make_frame(0xA1, std::vector<uint8_t>{0x42});
+    for (uint8_t byte : unknown) {
+      extractor.feed(
+          byte,
+          [&](uint8_t e) { emitted.push_back(e); },
+          [&](uint8_t c) { extracted.push_back(c); });
+    }
+    CHECK(extracted.empty());
+    CHECK(emitted == unknown);
+  }
+
   std::printf("\n%d checks, %d failures\n", checks, failures);
   return failures == 0 ? 0 : 1;
 }
