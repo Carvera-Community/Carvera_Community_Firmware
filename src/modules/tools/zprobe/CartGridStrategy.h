@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LevelingStrategy.h"
+#include "PcbProbe.h"
 
 #include <string>
 #include <tuple>
@@ -18,10 +19,31 @@ public:
     ~CartGridStrategy();
     bool handleGcode(Gcode* gcode);
     bool handleConfig();
+    void cancel_pcb(bool manual_halt = false);
+    void retry_pcb();
+    bool can_resume_pcb() const;
 
 private:
 
     bool doProbe(Gcode *gc);
+    bool probe_pcb(StreamOutput *stream, float height, int id);
+    bool pcb_cancelled() const;
+    bool measure_pcb(StreamOutput *stream, int index, const char *stage, float& value);
+    bool finish_pcb(StreamOutput *stream, int id);
+    pcb::Surface surface{};
+    float scan_height, scan_clearance_z;
+    int pcb_retries;
+    int missed_index = -1;
+    bool pcb_ready() const;
+    bool at_pcb_clearance() const;
+    bool hold_miss(StreamOutput *stream, int id);
+    bool run_grid(StreamOutput *stream, int id, bool resume);
+    bool pcb_map = false;
+    bool pcb_failed = false;
+    bool pcb_readback_only = false;
+    void reject_pcb();
+    float pcb_spread;
+    float pcb_residual;
     bool scan_bed(Gcode *gc);
     bool findBed(float x, float y, float z);
     void setAdjustFunction(bool on);
@@ -29,6 +51,7 @@ private:
     void print_bed_level(StreamOutput *stream, bool short_output = false);
     void doCompensation(float *target, bool inverse, bool debug);
     void reset_bed_level();
+    bool can_save_grid() const;
     void save_grid(StreamOutput *stream);
     bool load_grid(StreamOutput *stream);
     bool add_x_ramp(float x_zero, float slope, StreamOutput *stream);

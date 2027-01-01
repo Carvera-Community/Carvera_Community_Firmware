@@ -1937,7 +1937,7 @@ void ATCHandler::fill_xyzprobe_scripts(float tool_dia, float probe_height) {
 
 
 void ATCHandler::fill_autolevel_scripts(float x_pos, float y_pos,
-		float x_size, float y_size, int x_grids, int y_grids, float height)
+		float x_size, float y_size, int x_grids, int y_grids, float height, int pcb_job)
 {
 	char buff[100];
 	if (!THEROBOT->is_homed_all_axes()) {
@@ -1954,7 +1954,11 @@ void ATCHandler::fill_autolevel_scripts(float x_pos, float y_pos,
 	this->script_queue.push(buff);
 
 	// do auto leveling
-	snprintf(buff, sizeof(buff), "G32R1X0Y0A%.3fB%.3fI%dJ%dH%.3f", x_size, y_size, x_grids, y_grids, height);
+	if (pcb_job) {
+		snprintf(buff, sizeof(buff), "G32Q%dR1X0Y0A%.3fB%.3fI%dJ%dH%.3f", pcb_job, x_size, y_size, x_grids, y_grids, height);
+	} else {
+		snprintf(buff, sizeof(buff), "G32R1X0Y0A%.3fB%.3fI%dJ%dH%.3f", x_size, y_size, x_grids, y_grids, height);
+	}
 	this->script_queue.push(buff);
 	// wait for all moves to complete
 	this->script_queue.push("M400");
@@ -2582,6 +2586,40 @@ void ATCHandler::on_gcode_received(void *argument)
     Gcode *gcode = static_cast<Gcode*>(argument);
 
     if (gcode->has_m) {
+        if(gcode->m == 377 && (gcode->subcode == 4 || gcode->subcode == 5)) {
+            auto& review = THEKERNEL->pcb_review;
+            const bool park = gcode->subcode == 4;
+            if(!review.matches(gcode->get_int('Q'), gcode->get_int('I'), gcode->get_uint('R')) ||
+               review.recovery != (park ? PcbReview::point : PcbReview::docked)) return;
+            int seconds = gcode->get_int('D');
+            if(park && seconds != 0 && seconds != 60 && seconds != 300) return;
+            if(!park && !review.pickup_allowed(us_ticker_read())) {
+                gcode->stream->printf("PCB WAIT %d %d %u\r\n", review.job, review.index, review.revision);
+                return;
+            }
+            bool ready = false;
+            if(!PublicData::get_value(zprobe_checksum, get_pcb_resume_checksum, &ready) || !ready ||
+               !THECONVEYOR->is_idle() || !review.same_pose(THEROBOT) || (park && THEROBOT->get_tool_not_calibrated()) ||
+               atc_status != NONE || THEKERNEL->is_aborted() || THEKERNEL->is_halted() ||
+               THEKERNEL->get_laser_mode() || !THEROBOT->is_homed_all_axes() ||
+               THEKERNEL->factory_set->MachineModel != CARVERA || !(THEKERNEL->factory_set->FuncSetting & (1<<2)) ||
+               !is_custom_tool_defined(0) || active_tool != (park ? 0 : -1)) {
+                gcode->stream->printf("ERROR: Cannot perform PCB probe change safely\r\n");
+                THEKERNEL->set_halt_reason(PROBE_FAIL);
+                THEKERNEL->call_event(ON_HALT, nullptr);
+                return;
+            }
+            if(park) review.begin_charge(seconds);
+            review.recovery = park ? PcbReview::parking : PcbReview::picking;
+            // Use the normal C1 rack checks, clearance moves and T0 calibration.
+            Gcode change(park ? "M6T-1" : "M6T0", gcode->stream);
+            on_gcode_received(&change);
+            if(atc_status == NONE && !THEKERNEL->is_halted()) {
+                THEKERNEL->set_halt_reason(PROBE_FAIL);
+                THEKERNEL->call_event(ON_HALT, nullptr);
+            }
+            return;
+        }
     	// gcode->stream->printf("Has m: %d\r\n", gcode->m);
     	if (gcode->m == 6 && gcode->has_letter('T')) {
     		// gcode->stream->printf("Has t\r\n");
@@ -3321,6 +3359,26 @@ void ATCHandler::on_gcode_received(void *argument)
 
 			}
 		} else if (gcode->m == 495) {
+            const int pcb_job = gcode->get_int('Q');
+            if(pcb_job) {
+                int mode = gcode->get_int('U');
+                THEKERNEL->pcb_review.recoverable = mode >= 1 && mode <= 3;
+                THEKERNEL->pcb_review.retry_misses = mode == 2 || mode == 3;
+                THEKERNEL->pcb_review.adaptive = mode == 3;
+            }
+            if (gcode->has_letter('Q') && (pcb_job <= 0 || pcb_job != THEKERNEL->pcb_review.job ||
+                    gcode->subcode || !THEROBOT->is_homed_all_axes() || THEKERNEL->get_laser_mode() ||
+                    !gcode->has_letter('X') || !gcode->has_letter('Y') || !gcode->has_letter('A') ||
+                    !gcode->has_letter('B') || !gcode->has_letter('I') || !gcode->has_letter('J') ||
+                    !gcode->has_letter('H') || gcode->has_letter('P') ||
+                    !(gcode->get_value('A') > 0 && gcode->get_value('B') > 0 && gcode->get_value('H') > 0 &&
+                      gcode->get_value('I') >= 3 && gcode->get_value('I') <= 255 &&
+                      gcode->get_value('J') >= 3 && gcode->get_value('J') <= 255))) {
+                gcode->stream->printf("ERROR: Invalid PCB automation request\r\n");
+                THEKERNEL->set_halt_reason(PROBE_FAIL);
+                THEKERNEL->call_event(ON_HALT, nullptr);
+                return;
+            }
 			if (!THEROBOT->is_homed_all_axes()) {
 				this->atc_status = NONE;
         		this->clear_script_queue();
@@ -3455,7 +3513,7 @@ void ATCHandler::on_gcode_received(void *argument)
 			            }
 			            if (leveling) {
 			            	gcode->stream->printf("Auto leveling, grid: %d * %d height: %1.2f\r\n", x_level_grids, y_level_grids, z_level_height);
-		            		this->fill_autolevel_scripts(x_path_pos, y_path_pos, x_level_size, y_level_size, x_level_grids, y_level_grids, z_level_height);
+						this->fill_autolevel_scripts(x_path_pos, y_path_pos, x_level_size, y_level_size, x_level_grids, y_level_grids, z_level_height, pcb_job);
 			            }
 			            if (gcode->has_letter('P')) {
 			            	gcode->stream->printf("goto x and y clearance first\r\n");
@@ -3692,6 +3750,8 @@ void ATCHandler::on_main_loop(void *argument)
         	THEKERNEL->streams->printf("%s\r\n", this->script_queue.front().c_str());
 			struct SerialMessage message;
 			message.message = this->script_queue.front();
+            message.pcb_internal = THEKERNEL->pcb_review.recovery == PcbReview::parking ||
+                                   THEKERNEL->pcb_review.recovery == PcbReview::picking;
 			message.stream = THEKERNEL->streams;
 			message.line = 0;
 			this->script_queue.pop();
@@ -3702,8 +3762,21 @@ void ATCHandler::on_main_loop(void *argument)
         }
 
 		if (this->atc_status != AUTOMATION) {
+            const auto phase = THEKERNEL->pcb_review.recovery;
 	        // return to z clearance position
 	        rapid_move(true, NAN, NAN, this->clearance_z, NAN, NAN);
+            if(phase == PcbReview::parking || phase == PcbReview::picking) {
+                if(THEKERNEL->is_halted() || THEKERNEL->is_aborted() || THEKERNEL->pcb_review.recovery != phase) return;
+                bool ready = false;
+                if(!PublicData::get_value(zprobe_checksum, get_pcb_resume_checksum, &ready) || !ready ||
+                   !THEROBOT->is_homed_all_axes() || !PcbReview::on_step(THEROBOT, Z_AXIS) ||
+                   !(fabsf(THEROBOT->get_axis_position(Z_AXIS) - clearance_z) < 0.002F)) {
+                    THEKERNEL->streams->printf("ERROR: PCB tool change clearance or release failed\r\n");
+                    THEKERNEL->set_halt_reason(PROBE_FAIL);
+                    THEKERNEL->call_event(ON_HALT, nullptr);
+                    return;
+                }
+            }
 			THEKERNEL->streams->printf("Return to XY position: X%.3f Y%.3f\n", last_pos[0], last_pos[1]);
 	        // return to saved x and y position
 	        rapid_move(true, last_pos[0], last_pos[1], NAN, NAN, NAN);
@@ -3723,6 +3796,22 @@ void ATCHandler::on_main_loop(void *argument)
 
 		// if we were printing from an M command from pronterface we need to send this back
 		THEKERNEL->streams->printf("Done ATC\r\n");
+        auto& review = THEKERNEL->pcb_review;
+        if(review.recovery == PcbReview::parking || review.recovery == PcbReview::picking) {
+            const bool parked = review.recovery == PcbReview::parking;
+            if(active_tool != (parked ? -1 : 0) || (!parked && THEROBOT->get_tool_not_calibrated()) ||
+               !PcbReview::on_step(THEROBOT, Z_AXIS) || !(fabsf(THEROBOT->get_axis_position(Z_AXIS) - clearance_z) < 0.002F)) {
+                THEKERNEL->set_halt_reason(PROBE_FAIL);
+                THEKERNEL->call_event(ON_HALT, nullptr);
+                return;
+            }
+            review.save_pose(THEROBOT);
+            review.recovery = parked ? PcbReview::docked : PcbReview::checking;
+            review.request_charge = parked;
+            if(parked) {
+                THEKERNEL->streams->printf("PCB DOCKED %d %d %u\r\n", review.job, review.index, review.revision);
+            }
+        }
     } else if (g28_triggered) {
 		THEKERNEL->streams->printf("G28 means goto clearance position on CARVERA\n");
 		THEROBOT->push_state();
@@ -3984,6 +4073,8 @@ void ATCHandler::rapid_move(bool mc, float x, float y, float z, float a, float b
     // send as a command line as may have multiple G codes in it
     struct SerialMessage message;
     message.message = cmd;
+    message.pcb_internal = THEKERNEL->pcb_review.recovery == PcbReview::parking ||
+                           THEKERNEL->pcb_review.recovery == PcbReview::picking;
     delete [] cmd;
 
     message.stream = &(StreamOutput::NullStream);

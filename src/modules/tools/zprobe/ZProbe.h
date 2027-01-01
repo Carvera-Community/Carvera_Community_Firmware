@@ -23,6 +23,7 @@ class StepperMotor;
 class Gcode;
 class StreamOutput;
 class LevelingStrategy;
+class CartGridStrategy;
 
 // Homing States
 enum PROBING_CYCLES {
@@ -105,10 +106,13 @@ public:
     void on_gcode_received(void *argument);
     void on_main_loop(void *argument);
     void on_idle(void *argument);
+    void on_abort(void *argument);
+    void on_halt(void *argument);
+    bool pcb_ready() { return pin.connected() && !pin.get() && check_probe_tool() == 1; }
 
     bool check_last_probe_ok();
     bool run_probe(float& mm, float feedrate, float max_dist= -1, bool reverse= false);
-    bool run_probe_return(float& mm, float feedrate, float max_dist= -1, bool reverse= false);
+    bool run_probe_return(float& mm, float feedrate, float max_dist= -1, bool reverse= false, bool stop_on_failure=false);
     bool doProbeAt(float &mm, float x, float y);
 
     void coordinated_move(float x, float y, float z, float feedrate, bool relative=false);
@@ -128,6 +132,7 @@ public:
     void init_parameters_and_out_coords();
 
 private:
+    CartGridStrategy *cart_grid = nullptr;
     void config_load();
     bool probe_XYZ(Gcode *gcode);
     void rotate(int axis, float axis_distance, float *y_x, float *y_y, float rotation_angle);

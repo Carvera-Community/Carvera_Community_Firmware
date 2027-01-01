@@ -687,6 +687,7 @@ void Player::play_command( string parameters, StreamOutput *stream )
     // Get filename which is the entire parameter line upto any options found or entire line
     this->filename = absolute_from_relative(shift_parameter(parameters));
     this->last_filename = this->filename;
+    this->last_job_pcb = options.find(" -Q") != string::npos;
 
     if (this->playing_file || THEKERNEL->is_suspending() || THEKERNEL->is_waiting()
 #if defined(STREAMED_JOB_PLAYBACK)
@@ -729,6 +730,26 @@ void Player::play_command( string parameters, StreamOutput *stream )
     }
 
     if(THEKERNEL->is_halted()) return;
+
+    // A PCB job must produce a fresh, matching map before its first line.
+    const size_t q = options.find(" -Q");
+    int job = 0;
+    if(q != string::npos) {
+        char *end;
+        job = strtol(options.c_str()+q+3, &end, 10);
+        if(job <= 0 || job > 999999 || (*end && *end != ' ') ||
+           THEKERNEL->factory_set->MachineModel != CARVERA) {
+            stream->printf("ERROR: Invalid PCB job ID\r\n");
+            THEKERNEL->set_halt_reason(PROBE_FAIL);
+            THEKERNEL->call_event(ON_HALT, nullptr);
+            return;
+        }
+    }
+    if(job) {
+        Gcode clear("M370", &StreamOutput::NullStream);
+        THEKERNEL->call_event(ON_GCODE_RECEIVED, &clear);
+    }
+    THEKERNEL->pcb_review.start(job);
 
     stream->printf("Playing %s\r\n", this->filename.c_str());
 
@@ -1261,7 +1282,18 @@ void Player::on_main_loop(void *argument)
         this->maintain_streamed_source();
 #endif
 
-        // check if there are bufferd command
+        // Check before popping any setup command or reading a file line.
+        const char *next = buffered_queue.empty() ? nullptr : buffered_queue.front().c_str();
+        switch(THEKERNEL->pcb_review.next(next)) {
+            case PcbReview::hold: return;
+            case PcbReview::reject:
+                THEKERNEL->streams->printf("ERROR: Missing validated PCB map before playback\r\n");
+                THEKERNEL->set_halt_reason(PROBE_FAIL);
+                THEKERNEL->call_event(ON_HALT, nullptr);
+                return;
+            case PcbReview::run: break;
+        }
+
         while (!this->buffered_queue.empty()) {
         	THEKERNEL->streams->printf("%s\r\n", this->buffered_queue.front().c_str());
 			struct SerialMessage message;
@@ -1274,6 +1306,8 @@ void Player::on_main_loop(void *argument)
 			THEKERNEL->call_event(ON_CONSOLE_LINE_RECEIVED, &message);
             return;
         }
+
+        if(THEKERNEL->pcb_review.job) THEKERNEL->pcb_review.start(0);
 
         char buf[130]; // lines up to 128 characters are allowed, anything longer is discarded
         bool discard = false;
@@ -1617,6 +1651,10 @@ void Player::on_set_public_data(void *argument)
     	this->inner_playing = b;
     	if (this->playing_file) pdr->set_taken();
     } else if (pdr->second_element_is(restart_job_checksum)) {
+        if(last_job_pcb) {
+            THEKERNEL->streams->printf("ERROR: Start a new PCB scan in the Controller\r\n");
+            return;
+        }
     	if (!this->last_filename.empty()) {
     		THEKERNEL->streams->printf("Job restarted: %s.\r\n", this->last_filename.c_str());
     		// Quote the filename to handle spaces properly

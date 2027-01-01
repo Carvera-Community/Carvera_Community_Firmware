@@ -1,4 +1,5 @@
 [unreleased]
+- Enhancement: Add optional C1 PCB probing with adaptive sampling, point recovery and height map review before milling (M377).
 - Enhancement: CAM probing helper macro. Optionally sets WCS from last probe operation using an offset. Optionally compares last probe operation against supplied values and errors if outside a supplied tolerance value. Can be run silently
 - Enhancement: Added flex compensation version 2
 - Enhancement: M469.6 X measures the 4th axis at a second X position and reports its yaw and pitch. S0 only reports, S1 writes the WCS Y and Z, S2 also writes the yaw as its R.

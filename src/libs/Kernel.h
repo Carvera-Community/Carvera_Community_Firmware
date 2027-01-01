@@ -13,6 +13,7 @@
 #define THEROBOT THEKERNEL->robot
 
 #include "FactorySettings.h"
+#include "PcbReview.h"
 #include "Module.h"
 #include "I2C.h" // mbed.h lib
 #include <array>
@@ -119,6 +120,7 @@ static_assert(sizeof(EEPROM_data) <= 480, "EEPROM_data exceeds 480-byte EEPROM p
 class Kernel {
     public:
         Kernel();
+        PcbReview pcb_review;
 
         ~Kernel() {
             delete this->i2c;

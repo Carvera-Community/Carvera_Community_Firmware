@@ -99,6 +99,7 @@ class Player : public Module {
 
         string filename;
         string last_filename;
+        bool last_job_pcb = false;
         string after_suspend_gcode;
         string before_resume_gcode;
         string on_boot_gcode;

@@ -271,6 +271,8 @@ zprobe.probe_tip_diameter					1.6				#3 axis probe tip diamter
 
 # Leveling strategy
 leveling-strategy.rectangular-grid.enable					true
+# leveling-strategy.rectangular-grid.pcb_max_spread          0.020   # mm, same-point trial limit for Q scans
+# leveling-strategy.rectangular-grid.pcb_max_residual        0.150   # mm, local plane trial limit for Q scans
 leveling-strategy.rectangular-grid.size						15
 leveling-strategy.rectangular-grid.x_size					20
 leveling-strategy.rectangular-grid.y_size					20
