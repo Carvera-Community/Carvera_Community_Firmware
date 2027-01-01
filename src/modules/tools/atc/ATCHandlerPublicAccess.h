@@ -15,8 +15,21 @@
 
 #define set_wp_laser_checksum	CHECKSUM("set_wp_laser")
 #define get_wp_voltage_checksum	CHECKSUM("get_wp_voltage")
+#if !defined(NO_WIRELESS_PROBE)
+#define get_wp_voltage_status_checksum CHECKSUM("get_wp_voltage_status")
+#endif
 #define show_wp_state_checksum  CHECKSUM("show_wp_state")
 #define get_atc_clamped_status_checksum CHECKSUM("atc_clamp_status")
+
+#if !defined(NO_WIRELESS_PROBE)
+struct wp_voltage_status {
+	float voltage;
+	float min_probe_move_voltage;
+	uint32_t age_sec;
+	uint32_t max_voltage_age_sec;
+	bool has_reading;
+};
+#endif
 
 struct tool_status {
 	int active_tool;
