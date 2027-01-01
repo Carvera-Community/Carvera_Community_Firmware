@@ -446,8 +446,13 @@ bool ZProbe::check_last_probe_ok(){
     return false;
 }
 
+#if !defined(NO_WIRELESS_PROBE)
 bool ZProbe::check_wp_probe_ready(StreamOutput *stream)
 {
+    if (THEKERNEL->factory_set->MachineModel != CARVERA) {
+        return true;
+    }
+
     struct tool_status tool;
     if (!PublicData::get_value(atc_handler_checksum, get_tool_status_checksum, &tool)) {
         return true;
@@ -462,7 +467,7 @@ bool ZProbe::check_wp_probe_ready(StreamOutput *stream)
         return true;
     }
 
-    bool voltage_check = (st.min_probe_voltage > 0.0F);
+    bool voltage_check = (st.min_probe_move_voltage > 0.0F);
     bool age_check = (st.max_voltage_age_sec > 0);
     if (!voltage_check && !age_check) {
         return true;
@@ -494,22 +499,25 @@ bool ZProbe::check_wp_probe_ready(StreamOutput *stream)
         return false;
     }
 
-    if (voltage_check && st.voltage < st.min_probe_voltage) {
+    if (voltage_check && st.voltage < st.min_probe_move_voltage) {
         stream->printf("Error: Wireless probe battery low (%1.2fV < %1.2fV). Refusing to probe.\r\n",
-                       st.voltage, st.min_probe_voltage);
+                       st.voltage, st.min_probe_move_voltage);
         return false;
     }
 
     return true;
 }
+#endif
 
 // single probe in Z with custom feedrate
 // returns boolean value indicating if probe was triggered
 bool ZProbe::run_probe(float& mm, float feedrate, float max_dist, bool reverse)
 {
+#if !defined(NO_WIRELESS_PROBE)
     if (!check_wp_probe_ready(THEKERNEL->streams)) {
         return false;
     }
+#endif
     if(dwell_before_probing > .0001F) safe_delay_ms(dwell_before_probing*1000);
 
     if(this->pin.get()) {
@@ -881,9 +889,11 @@ void ZProbe::reset_probe_tracking() {
 // special way to probe in the X or Y or Z direction using planned moves, should work with any kinematics
 bool ZProbe::probe_XYZ(Gcode *gcode)
 {
+#if !defined(NO_WIRELESS_PROBE)
     if (!check_wp_probe_ready(gcode->stream)) {
         return false;
     }
+#endif
     float x= 0, y= 0, z= 0;
     if(gcode->has_letter('X')) {
         x= gcode->get_value('X');

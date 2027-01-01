@@ -27,9 +27,11 @@ using std::string;
 #define wp_checksum						CHECKSUM("wp")
 #define min_voltage_checksum			CHECKSUM("min_voltage")
 #define max_voltage_checksum			CHECKSUM("max_voltage")
-#define min_probe_voltage_checksum		CHECKSUM("min_probe_voltage")
+#if !defined(NO_WIRELESS_PROBE)
+#define min_probe_move_voltage_checksum	CHECKSUM("min_probe_move_voltage")
 #define max_voltage_age_sec_checksum	CHECKSUM("max_voltage_age_sec")
 #define wp_debug_log_checksum			CHECKSUM("debug_log")
+#endif
 #define baud_rate_setting_checksum 		CHECKSUM("baud_rate")
 #define uart_checksum              		CHECKSUM("uart")
 
@@ -39,10 +41,12 @@ using std::string;
 // The command dispatcher will then ask other modules if they can do something with it
 SerialConsole2::SerialConsole2() {
     this->wp_voltage = 0.0;
+#if !defined(NO_WIRELESS_PROBE)
     this->wp_voltage_age_sec = 0;
     this->has_wp_voltage = false;
     this->wp_debug_log = false;
     this->boot_ticks = 0;
+#endif
     this->firstrun = true;
 }
 
@@ -57,20 +61,26 @@ void SerialConsole2::on_module_loaded() {
 
     this->min_voltage = THEKERNEL->config->value(wp_checksum, min_voltage_checksum)->as_number(3.6F);
     this->max_voltage = THEKERNEL->config->value(wp_checksum, max_voltage_checksum)->as_number(4.1F);
-    this->min_probe_voltage = THEKERNEL->config->value(wp_checksum, min_probe_voltage_checksum)->as_number(3.5F);
+#if !defined(NO_WIRELESS_PROBE)
+    this->min_probe_move_voltage = THEKERNEL->config->value(wp_checksum, min_probe_move_voltage_checksum)->as_number(3.5F);
     this->max_voltage_age_sec = THEKERNEL->config->value(wp_checksum, max_voltage_age_sec_checksum)->as_number(600);
     this->wp_debug_log = THEKERNEL->config->value(wp_checksum, wp_debug_log_checksum)->as_bool(false);
+#endif
 
     // We only call the command dispatcher in the main loop, nowhere else
     this->register_for_event(ON_MAIN_LOOP);
+#if !defined(NO_WIRELESS_PROBE)
     this->register_for_event(ON_IDLE);
     this->register_for_event(ON_SECOND_TICK);
+#endif
     this->register_for_event(ON_GET_PUBLIC_DATA);
     this->register_for_event(ON_SET_PUBLIC_DATA);
     this->register_for_event(ON_GCODE_RECEIVED);
 }
 
+#if !defined(NO_WIRELESS_PROBE)
 void SerialConsole2::on_idle(void *argument) {
+    // safe_delay_ms() only pumps ON_IDLE, so parse RF replies here while ZProbe waits on a query.
     this->on_main_loop(argument);
 }
 
@@ -85,6 +95,7 @@ void SerialConsole2::on_second_tick(void *argument) {
         }
     }
 }
+#endif
 
 
 // Called on Serial::RxIrq interrupt, meaning we have received a char
@@ -117,9 +128,12 @@ void SerialConsole2::on_main_loop(void * argument) {
             	   // get wireless probe voltage
             	   Gcode gc(received, &StreamOutput::NullStream);
             	   if (gc.get_value('V') <= 4.2) {
+#if !defined(NO_WIRELESS_PROBE)
                 	   uint32_t prev_age = this->wp_voltage_age_sec;
                 	   bool had_prev = this->has_wp_voltage;
+#endif
                 	   this->wp_voltage = gc.get_value('V');
+#if !defined(NO_WIRELESS_PROBE)
                 	   this->wp_voltage_age_sec = 0;
                 	   this->has_wp_voltage = true;
                 	   if (this->wp_debug_log && !THEKERNEL->is_uploading()) {
@@ -129,6 +143,7 @@ void SerialConsole2::on_main_loop(void * argument) {
                 			   THEKERNEL->streams->printf("WP voltage: [%1.2fV], first reading\n", this->wp_voltage);
                 		   }
                 	   }
+#endif
                 	   // compare voltage value and switch probe charger
                 	   if (this->wp_voltage <= this->min_voltage) {
                 		   struct pad_switch pad;
@@ -217,14 +232,16 @@ void SerialConsole2::on_get_public_data(void *argument) {
         float *t = static_cast<float*>(pdr->get_data_ptr());
         *t = this->wp_voltage;
         pdr->set_taken();
+#if !defined(NO_WIRELESS_PROBE)
     } else if(pdr->second_element_is(get_wp_voltage_status_checksum)) {
         struct wp_voltage_status *st = static_cast<struct wp_voltage_status*>(pdr->get_data_ptr());
         st->voltage = this->wp_voltage;
-        st->min_probe_voltage = this->min_probe_voltage;
+        st->min_probe_move_voltage = this->min_probe_move_voltage;
         st->age_sec = this->wp_voltage_age_sec;
         st->max_voltage_age_sec = this->max_voltage_age_sec;
         st->has_reading = this->has_wp_voltage;
         pdr->set_taken();
+#endif
     } else if(pdr->second_element_is(show_wp_state_checksum)) {
     	this->_putc('Q');
         pdr->set_taken();
