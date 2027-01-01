@@ -1,8 +1,8 @@
 [tool.towncrier]
 name = "Carvera Community Firmware"
-directory = "changelog.d"
+directory = "changelog"
 filename = "CHANGELOG.md"
-template = "changelog.d/template.md"
+template = "changelog/template.md"
 title_format = "[{version}]"
 
 [[tool.towncrier.type]]
