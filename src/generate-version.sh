@@ -1,3 +1,5 @@
+#!/usr/bin/env bash
+
 current_branch=`git symbolic-ref HEAD 2> /dev/null | cut -b 12-`
 current_commit=`git rev-parse --short=7 HEAD`
 if [ -z "$current_branch" ]; then
