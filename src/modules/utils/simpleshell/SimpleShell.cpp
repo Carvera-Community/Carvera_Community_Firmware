@@ -462,11 +462,14 @@ void SimpleShell::ls_command( string parameters, StreamOutput *stream )
     char dirTmp[256]; 
     unsigned int npos=0;
      const unsigned int chunk_limit = communication_protocol == PROTOCOL_SMOOTHIE ? 7900 : 4000;
+    const bool show_all = opts.find('a') != string::npos;
     d = fwfs::opendir(path.c_str());
     if (d != NULL) {
         while ((p = readdir(d)) != NULL) {
         	if (p->d_name[0] == '.') {
-        		continue;
+        		if (!show_all || strcmp(p->d_name, ".") == 0 || strcmp(p->d_name, "..") == 0) {
+        			continue;
+        		}
         	}
         	for (int i = 0; i < NAME_MAX; i ++) {
         		if (p->d_name[i] == ' ') p->d_name[i] = 0x01;
@@ -3165,7 +3168,7 @@ void SimpleShell::help_command( string parameters, StreamOutput *stream )
     stream->printf("version\r\n");
     stream->printf("mem [-v]\r\n");
 #if !defined(NO_SD_CARD)
-    stream->printf("ls [-s] [-e] [folder]\r\n");
+    stream->printf("ls [-a] [-s] [-e] [folder]\r\n");
     stream->printf("cd folder\r\n");
     stream->printf("pwd\r\n");
     stream->printf("cat file [limit] [-e] [-d 10]\r\n");
