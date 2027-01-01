@@ -1059,7 +1059,7 @@ void Robot::process_buffered_command(Gcode *gcode)
                 COMPENSATION_TRACE_PRINTF(gcode->stream, ">>G40: Flushing buffer (count=%d)\n", compensation_preprocessor->get_buffer_count());
                 // CRITICAL: BEFORE disabling compensation
                 compensation_preprocessor->flush();  // Set is_flushing flag to bypass lookahead requirement
-                int flush_count = 0;
+                __attribute__((unused)) int flush_count = 0;
                 while (compensation_preprocessor->get_buffer_count() > 0) {
                     Gcode* compensated = compensation_preprocessor->get_compensated_gcode();
                     if (compensated != nullptr) {
