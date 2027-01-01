@@ -1,0 +1,18 @@
+[tool.towncrier]
+name = "Carvera Community Firmware"
+directory = "changelog.d"
+filename = "CHANGELOG.md"
+template = "changelog.d/template.md"
+title_format = "[{version}]"
+
+[[tool.towncrier.type]]
+name = "Enhancement"
+
+[[tool.towncrier.type]]
+name = "Changed"
+
+[[tool.towncrier.type]]
+name = "Fixed"
+
+[[tool.towncrier.type]]
+name = "Removed"

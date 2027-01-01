@@ -82,8 +82,10 @@ When you are working on a pull request, please adhere to the following requireme
 
 - Pull requests should be limited to one feature, or one bugfix/issue,
   or small set of highly related issues that have real world impact on the machines.
-- Pull requests should be standalone and based on the `Dev` branch unless there is
-  a very good reason for them to depend on each other.
+- Pull requests should be standalone. New work targets the `Dev` branch.
+  A fix for a version that still has a `release/<major>.<minor>.x` branch
+  targets that branch. After it merges, the cascading merge workflow opens a
+  pull request into each newer release branch and then into `Dev`.
 - Issues and PR bodies are for human to human communication. If using AI assistance,
   you are responsible for reviewing the content and not submitting something that
   you wouldn't write yourself.
@@ -96,6 +98,65 @@ When you are working on a pull request, please adhere to the following requireme
 - Do not scan the code base with the express purpose of bulk creating issues/PRs
   without prior approval from maintainers.
 
+## Changelog
+
+User-visible changes get a news fragment in the `changelog.d` directory. The release process runs `towncrier build`, which folds those fragments into `CHANGELOG.md` and removes them. Add the fragment with your change, and leave the build step to the release.
+
+Install towncrier once:
+
+```bash
+python3 -m pip install "towncrier==26.9.0"
+```
+
+Create a fragment from the repository root:
+
+```bash
+python3 -m towncrier create
+```
+
+Towncrier asks for an issue number and a fragment type, then opens an editor.
+
+- Enter the issue number when the change has one, for example `912`.
+- Enter `+` when it does not. Towncrier appends a random id so the filename stays unique.
+
+The fragment type is one of:
+
+- `enhancement` for new behavior, rendered as `- Enhancement: …`
+- `changed` for a change to existing behavior, rendered as `- Changed: …`
+- `fixed` for a bug fix, rendered as `- Fixed: …`
+- `removed` for a removal, rendered as `- Removed: …`
+
+Write the description only. The build adds the bullet and the type prefix. A `fixed` fragment containing:
+
+```text
+Probe crash detection no longer stalls the machine
+```
+
+becomes:
+
+```text
+- Fixed: Probe crash detection no longer stalls the machine
+```
+
+To write the fragment without opening an editor, pass the filename and the text. Towncrier saves it in `changelog.d/` and adds a `.md` suffix:
+
+```bash
+python3 -m towncrier create 912.fixed --content "Probe crash detection no longer stalls the machine"
+```
+
+For a change with no issue, put a short slug after `+`:
+
+```bash
+python3 -m towncrier create +probe-stall.fixed --content "Probe crash detection no longer stalls the machine"
+```
+
+CI requires a fragment when a pull request changes files under `src/`.
+
+Before an RC or stable release, fold the fragments in with the version string for that release:
+
+```bash
+python3 -m towncrier build --version 2.3.2c --yes
+```
 
 # Developers
 

@@ -53,6 +53,14 @@ command ID, parameters, and defaults match the firmware. CI requires new
 command IDs in a pull request to appear there. The text must be consise in this
 file as it's used for "tooltip" like guidance, it's not a exhaustive guide.
 
+User-visible changes get a news fragment in `changelog.d/`. Do not edit
+`CHANGELOG.md` for a feature or fix. Create `changelog.d/<issue>.<type>.md`,
+or `changelog.d/+<slug>.<type>.md` when there is no issue. The type is
+`enhancement`, `changed`, `fixed`, or `removed`. The file contains the
+description only. CI requires a fragment when `src/` changes. New work
+targets `Dev`. A fix for a supported release targets the oldest
+`release/<major>.<minor>.x` branch that has the bug.
+
 This is an embedded project. Flash, AHB SRAM, and regular SRAM are limited
 resources. Treat increases in any of them as a cost that must be understood and
 justified. Consider resource use when choosing an implementation.
