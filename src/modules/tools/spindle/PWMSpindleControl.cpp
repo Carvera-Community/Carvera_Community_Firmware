@@ -50,6 +50,7 @@
 #define spindle_stall_count_rpm_checksum	CHECKSUM("stall_count_rpm")
 #define spindle_stall_alarm_rpm_checksum	CHECKSUM("stall_alarm_rpm")
 #define spindle_max_rpm_checksum            CHECKSUM("max_rpm")
+#define spindle_min_rpm_checksum            CHECKSUM("min_rpm")
 
 #define UPDATE_FREQ 100
 
@@ -67,6 +68,7 @@ void PWMSpindleControl::on_module_loaded()
     time_since_update = 0;
     stall_timer = 0;
     max_rpm = 12000;
+    min_rpm = 2500;
     spindle_on = false;
     
     factor = 100;
@@ -75,8 +77,10 @@ void PWMSpindleControl::on_module_loaded()
     target_rpm = THEKERNEL->config->value(spindle_checksum, spindle_default_rpm_checksum)->as_number( 15000.0f);
     if(CARVERA == THEKERNEL->factory_set->MachineModel) {
         max_rpm = THEKERNEL->config->value(spindle_checksum, spindle_max_rpm_checksum)->as_number(15000.0f);
+        min_rpm = THEKERNEL->config->value(spindle_checksum, spindle_min_rpm_checksum)->as_number(2500.0f);
     } else {
         max_rpm = THEKERNEL->config->value(spindle_checksum, spindle_max_rpm_checksum)->as_number(13000.0f);
+        min_rpm = THEKERNEL->config->value(spindle_checksum, spindle_min_rpm_checksum)->as_number(2500.0f);
     }
     control_P_term = THEKERNEL->config->value(spindle_checksum, spindle_control_P_checksum)->as_number(0.0001f);
     control_I_term = THEKERNEL->config->value(spindle_checksum, spindle_control_I_checksum)->as_number(0.0001f);
@@ -261,6 +265,14 @@ void PWMSpindleControl::turn_off() {
 void PWMSpindleControl::set_speed(int rpm) {
     if (rpm > max_rpm){
         rpm = max_rpm;
+        THEKERNEL->streams->printf("max rpm of %.1f exceeded. Setting to max rpm \n",max_rpm);
+    }
+    if (rpm < min_rpm){
+        THEKERNEL->streams->printf("ERROR: Attempted to set spindle speed too low. Minimum is %.1f. change via config-set sd spindle.min_rpm 2500\n",min_rpm);
+		THEKERNEL->call_event(ON_HALT, nullptr);
+		THEKERNEL->set_halt_reason(MANUAL);
+        target_rpm = 0;
+        return;
     }
     target_rpm = rpm;
 }

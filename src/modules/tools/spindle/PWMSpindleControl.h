@@ -50,6 +50,7 @@ class PWMSpindleControl: public SpindleControl {
 
         // Values from config
         float max_rpm;
+        float min_rpm;
         volatile float pulses_per_rev;
         float control_P_term;
         float control_I_term;

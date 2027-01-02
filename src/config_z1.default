@@ -170,6 +170,8 @@ spindle.delayed_D_control true
 spindle.min_running_pwm 0.1
 spindle.acc_ratio 1
 spindle.alarm_pin 0.19^
+#spindle.max_rpm						   13000			#hard limit on maximum spindle speed
+#spindle.min_rpm                           2500				#hard limit on minimum spindle speed
 
 # User-adjustable defaults
 user_setting_start true

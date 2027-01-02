@@ -315,8 +315,13 @@ void AnalogSpindleControl::set_speed(int rpm)
         tr = 0;
     } else if (rpm > max_rpm) {
         tr = max_rpm;
+        THEKERNEL->streams->printf("max rpm of %.1f exceeded. Setting to max rpm \n",max_rpm);
     } else if (rpm > 0 && rpm < min_rpm){
         tr = min_rpm;
+        THEKERNEL->streams->printf("ERROR: Attempted to set spindle speed too low. Minimum is %.1f. change via config-set sd spindle.min_rpm 2500\n",min_rpm);
+		THEKERNEL->call_event(ON_HALT, nullptr);
+		THEKERNEL->set_halt_reason(MANUAL);
+        return;
     }
     target_rpm = tr;
     apply_pwm_from_targets();
@@ -379,7 +384,7 @@ void AnalogSpindleControl::on_set_public_data(void* argument)
 
 void AnalogSpindleControl::read_pwm_map()
 {
-    min_rpm = THEKERNEL->config->value(spindle_checksum, spindle_min_rpm_checksum)->as_int(100);
+    min_rpm = THEKERNEL->config->value(spindle_checksum, spindle_min_rpm_checksum)->as_int(2500);
     max_rpm = THEKERNEL->config->value(spindle_checksum, spindle_max_rpm_checksum)->as_int(5000);
     pwm_deadzone_bottom = THEKERNEL->config->value(spindle_checksum, spindle_pwm_deadzone_bottom_checksum)->as_number(0.0f);
     pwm_deadzone_top = THEKERNEL->config->value(spindle_checksum, spindle_pwm_deadzone_top_checksum)->as_number(0.0f);
